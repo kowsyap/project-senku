@@ -9,6 +9,7 @@ import SenkuCore
 /// list of days. Setup, history and coverage detail are all one level down —
 /// they are worth having and are never what you came for.
 public struct WorkoutView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable private var plans: TrainingPlanStore
     @Bindable private var workouts: WorkoutStore
     @Bindable private var records: RecordStore
@@ -222,14 +223,18 @@ public struct WorkoutView: View {
         let message = count == total ? "Week cleared." : "\(total - count) to go this week"
 
         return VStack(spacing: 12) {
-            HStack(spacing: 0) {
-                ForEach(Array(days.indices), id: \.self) { index in
-                    if index > 0 {
-                        Rectangle()
-                            .fill(tint.opacity(0.7))
-                            .frame(height: 2)
+            // Every few seconds a wave runs along it, circle 1 to the last
+            // and the line between, like a snake. Still with Reduce Motion.
+            TimelineView(.animation(paused: reduceMotion)) { context in
+                let rise = TrackWave.heights(count: days.count, at: context.date, still: reduceMotion)
+                HStack(spacing: 0) {
+                    ForEach(Array(days.indices), id: \.self) { index in
+                        if index > 0 {
+                            TrackThread(from: rise[index - 1], to: rise[index], tint: tint)
+                        }
+                        stepNode(index + 1, isDone: index < count, isNext: index == count, tint: tint)
+                            .offset(y: rise[index])
                     }
-                    stepNode(index + 1, isDone: index < count, isNext: index == count, tint: tint)
                 }
             }
             // Room for the ring round the next day, which is drawn outside
@@ -689,6 +694,49 @@ private struct WeekAnalysis: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+/// The wave that runs along the week's track: each circle lifts and dips
+/// once, a beat after the one before it, then the track rests.
+enum TrackWave {
+    /// The whole cycle, wave and rest.
+    static let period: TimeInterval = 4
+    /// How long one circle takes to rise and fall.
+    static let swing: TimeInterval = 0.45
+    /// How far behind the one before each circle starts.
+    static let lag: TimeInterval = 0.11
+    static let height: CGFloat = 6
+
+    /// Each circle's vertical offset at `date`: up then down, one after
+    /// another from the first; zero while resting.
+    static func heights(count: Int, at date: Date, still: Bool) -> [CGFloat] {
+        guard !still else { return Array(repeating: 0, count: count) }
+        let time = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
+        return (0 ..< count).map { index in
+            let local = (time - Double(index) * lag) / swing
+            guard local > 0, local < 1 else { return 0 }
+            return -height * CGFloat(sin(2 * .pi * local))
+        }
+    }
+}
+
+/// The line between two circles, bent to meet both wherever the wave has
+/// put them.
+private struct TrackThread: View {
+    let from: CGFloat
+    let to: CGFloat
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { box in
+            Path { path in
+                let mid = box.size.height / 2
+                path.move(to: CGPoint(x: 0, y: mid + from))
+                path.addLine(to: CGPoint(x: box.size.width, y: mid + to))
+            }
+            .stroke(tint.opacity(0.7), lineWidth: 2)
+        }
+        .frame(height: 34)
     }
 }
 #endif
