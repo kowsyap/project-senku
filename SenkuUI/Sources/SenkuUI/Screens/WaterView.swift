@@ -490,16 +490,20 @@ private struct CustomAmountSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Amount") {
-                        HStack {
-                            TextField("330", value: $millilitres, format: .number)
-                                #if os(iOS)
-                                .keyboardType(.numberPad)
-                                #endif
-                                .multilineTextAlignment(.trailing)
-                                .frame(maxWidth: 90)
-                                .monospacedDigit()
-                            Text("ml").foregroundStyle(.secondary)
+                    TapToEdit { focus in
+                        LabeledContent("Amount") {
+                            HStack {
+                                TextField("330", value: $millilitres, format: .number)
+                                    #if os(iOS)
+                                    .keyboardType(.numberPad)
+                                    #endif
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(maxWidth: 90)
+                                    .monospacedDigit()
+                                    .focused(focus)
+                                    .fieldBox(editing: focus.wrappedValue)
+                                Text("ml").foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -534,16 +538,20 @@ private struct WaterGoalEditor: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Target") {
-                    HStack {
-                        TextField("2500", value: $target, format: .number)
-                            #if os(iOS)
-                            .keyboardType(.numberPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
-                            .monospacedDigit()
-                        Text("ml").foregroundStyle(.secondary)
+                TapToEdit { focus in
+                    LabeledContent("Target") {
+                        HStack {
+                            TextField("2500", value: $target, format: .number)
+                                #if os(iOS)
+                                .keyboardType(.numberPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 90)
+                                .monospacedDigit()
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
+                            Text("ml").foregroundStyle(.secondary)
+                        }
                     }
                 }
 

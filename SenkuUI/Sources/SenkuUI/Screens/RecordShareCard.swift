@@ -370,7 +370,7 @@ struct RecordShareSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: onClose)
+                    CloseButton(action: onClose)
                 }
             }
             .task {

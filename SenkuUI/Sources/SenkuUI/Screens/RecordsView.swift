@@ -634,7 +634,7 @@ private struct RecordDetailSheet: View {
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: onClose)
+                    CloseButton(action: onClose)
                 }
             }
             .sheet(isPresented: $isSharing) {

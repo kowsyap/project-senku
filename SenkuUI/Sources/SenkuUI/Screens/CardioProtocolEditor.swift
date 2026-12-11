@@ -382,7 +382,7 @@ struct CardioDetailSheet: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
         .sheet(isPresented: $isEditingPlan) {
@@ -454,31 +454,35 @@ struct CardioValueEditor: View {
                 }
 
                 ForEach(metrics) { metric in
-                    LabeledContent(metric.title) {
-                        HStack {
-                            TextField(
-                                metric.title,
-                                value: Binding(
-                                    get: { values[metric.rawValue] },
-                                    set: { newValue in
-                                        if let newValue {
-                                            values[metric.rawValue] = newValue
-                                        } else {
-                                            values.removeValue(forKey: metric.rawValue)
+                    TapToEdit { focus in
+                        LabeledContent(metric.title) {
+                            HStack {
+                                TextField(
+                                    metric.title,
+                                    value: Binding(
+                                        get: { values[metric.rawValue] },
+                                        set: { newValue in
+                                            if let newValue {
+                                                values[metric.rawValue] = newValue
+                                            } else {
+                                                values.removeValue(forKey: metric.rawValue)
+                                            }
                                         }
-                                    }
-                                ),
-                                format: .number.precision(.fractionLength(0...metric.decimals))
-                            )
-                            #if os(iOS)
-                            .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
+                                    ),
+                                    format: .number.precision(.fractionLength(0...metric.decimals))
+                                )
+                                #if os(iOS)
+                                .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 90)
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
 
-                            let unit = metric.unit(metric: unitSystem == .metric)
-                            if !unit.isEmpty {
-                                Text(unit).foregroundStyle(.secondary)
+                                let unit = metric.unit(metric: unitSystem == .metric)
+                                if !unit.isEmpty {
+                                    Text(unit).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

@@ -88,7 +88,7 @@ struct WorkoutSessionView: View {
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { isAdding = false }
+                        CloseButton { isAdding = false }
                     }
                 }
             }
@@ -559,6 +559,7 @@ private struct SetLogger: View {
     /// The record being celebrated, while the animation plays.
     @State private var celebrating: PersonalRecord?
     @State private var hasSeeded = false
+    @FocusState private var weightFocused: Bool
 
     private var entry: WorkoutEntry? { workouts.live?.entry(exerciseID) }
 
@@ -655,7 +656,7 @@ private struct SetLogger: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
         .task {
@@ -693,6 +694,8 @@ private struct SetLogger: View {
                 Toggle("Added weight", isOn: $addsWeight.animation(.snappy(duration: 0.2)))
             }
             if !isBodyweight || addsWeight {
+                // No tap-anywhere here: beside − and +, a near-miss on a
+                // button would open the keyboard instead of stepping.
                 LabeledContent(isBodyweight ? "Added" : "Weight") {
                     HStack {
                         weightStepButton(-1)
@@ -710,6 +713,8 @@ private struct SetLogger: View {
                         .multilineTextAlignment(.center)
                         .monospacedDigit()
                         .frame(width: 60)
+                        .focused($weightFocused)
+                        .fieldBox(editing: weightFocused)
                         Text(unitSystem.massLabel)
                             .foregroundStyle(.secondary)
                         weightStepButton(1)
@@ -1159,23 +1164,27 @@ private struct CardioLogger: View {
                 }
 
                 ForEach(metrics) { metric in
-                    LabeledContent(metric.title) {
-                        HStack {
-                            TextField(
-                                metric.title,
-                                value: binding(for: metric),
-                                format: .number.precision(.fractionLength(0...metric.decimals))
-                            )
-                            #if os(iOS)
-                            .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
+                    TapToEdit { focus in
+                        LabeledContent(metric.title) {
+                            HStack {
+                                TextField(
+                                    metric.title,
+                                    value: binding(for: metric),
+                                    format: .number.precision(.fractionLength(0...metric.decimals))
+                                )
+                                #if os(iOS)
+                                .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 90)
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
 
-                            let unit = metric.unit(metric: unitSystem == .metric)
-                            if !unit.isEmpty {
-                                Text(unit)
-                                    .foregroundStyle(.secondary)
+                                let unit = metric.unit(metric: unitSystem == .metric)
+                                if !unit.isEmpty {
+                                    Text(unit)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -1212,7 +1221,7 @@ private struct CardioLogger: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
         .task {

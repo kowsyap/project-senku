@@ -76,9 +76,9 @@ final class PlanImportUITests: XCTestCase {
         } else {
             app.buttons.containing(NSPredicate(format: "label CONTAINS 'Barbell Bench Press'")).firstMatch.tap()
         }
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
         shoot("6-preview-exercise-info")
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
 
         // Replace, confirmed, and the week is the file's.
         app.buttons["Replace"].tap()

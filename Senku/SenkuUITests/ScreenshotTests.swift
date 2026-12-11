@@ -87,7 +87,7 @@ final class ScreenshotTests: XCTestCase {
         if info.waitForExistence(timeout: 3) {
             info.tap()
             shoot("exercise-info")
-            app.buttons["Done"].firstMatch.tap()
+            app.buttons["Close"].firstMatch.tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         // The card reads as one element, so it is tapped beside its info

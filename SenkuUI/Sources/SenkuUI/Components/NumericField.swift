@@ -88,7 +88,7 @@ public struct NumericField: View {
                 .frame(minHeight: 44)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(.quaternary.opacity(isEditing ? 0.7 : 0.35))
+                        .fill(Color.secondary.opacity(isEditing ? 0.2 : 0.13))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)

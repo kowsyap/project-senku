@@ -176,7 +176,12 @@ public struct AnimeView: View {
                         status = nil
                     }
 
-                    ForEach(AnimeStatus.allCases) { candidate in
+                    // Only statuses with something in them: a "Dropped 0" pill
+                    // is a tap to an empty list. The chosen one stays even at
+                    // zero, so it can still be tapped off.
+                    ForEach(AnimeStatus.allCases.filter {
+                        $0 == status || store.count($0, on: current?.id) > 0
+                    }) { candidate in
                         chip(
                             "\(candidate.title) \(store.count(candidate, on: current?.id))",
                             isOn: status == candidate,

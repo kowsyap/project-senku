@@ -105,7 +105,7 @@ struct SplitDayEditor: View {
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { adding = nil }
+                        CloseButton { adding = nil }
                     }
                 }
             }
@@ -124,7 +124,7 @@ struct SplitDayEditor: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { isAddingOther = false }
+                        CloseButton { isAddingOther = false }
                     }
                 }
             }
@@ -583,7 +583,7 @@ private struct ExerciseContribution: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
     }

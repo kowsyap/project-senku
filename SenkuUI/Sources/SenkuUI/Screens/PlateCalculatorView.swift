@@ -111,6 +111,8 @@ struct PlateCalculatorView: View {
                             .monospacedDigit()
                             .multilineTextAlignment(.center)
                             .fixedSize()
+                            .frame(minWidth: 80)
+                            .fieldBox(editing: isTyping, cornerRadius: 12)
 
                         Text(unit.massLabel)
                             .font(.title3.weight(.semibold))

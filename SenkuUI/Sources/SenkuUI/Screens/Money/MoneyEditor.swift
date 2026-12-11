@@ -18,6 +18,10 @@ struct MoneyEditor: View {
     @State private var newCategory = ""
     @State private var isConfirmingDelete = false
     @FocusState private var nameFocused: Bool
+    /// The category Apple Intelligence chose, while it is still the one
+    /// shown: a name changed afterwards may replace it, a choice of yours not.
+    @State private var guessedCategory: String?
+    @State private var isGuessing = false
 
     private struct AmountRow: Identifiable, Equatable {
         let id = UUID()
@@ -68,6 +72,7 @@ struct MoneyEditor: View {
                             entry.name = suggestion.name
                             if kind == .expenses, !suggestion.category.isEmpty {
                                 entry.category = suggestion.category
+                                guessedCategory = nil
                             }
                             nameFocused = false
                         } label: {
@@ -94,23 +99,30 @@ struct MoneyEditor: View {
 
                 Section {
                     ForEach($amounts) { $row in
-                        HStack(spacing: 12) {
-                            Text("Amount \((amounts.firstIndex(of: row) ?? 0) + 1)")
-                                .foregroundStyle(.secondary)
-                            TextField("0", text: $row.text)
-                                #if os(iOS)
-                                .keyboardType(.decimalPad)
-                                #endif
-                                .multilineTextAlignment(.trailing)
-                            if amounts.count > 1 {
-                                Button {
-                                    amounts.removeAll { $0.id == row.id }
-                                } label: {
-                                    Image(systemName: "minus.circle.fill")
-                                        .foregroundStyle(.secondary)
+                        TapToEdit { focus in
+                            HStack(spacing: 12) {
+                                Text("Amount \((amounts.firstIndex(of: row) ?? 0) + 1)")
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 0)
+                                TextField("0", text: $row.text)
+                                    #if os(iOS)
+                                    .keyboardType(.decimalPad)
+                                    #endif
+                                    .multilineTextAlignment(.trailing)
+                                    .monospacedDigit()
+                                    .focused(focus)
+                                    .frame(minWidth: 60, maxWidth: 140)
+                                    .fieldBox(editing: focus.wrappedValue)
+                                if amounts.count > 1 {
+                                    Button {
+                                        amounts.removeAll { $0.id == row.id }
+                                    } label: {
+                                        Image(systemName: "minus.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Remove amount")
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove amount")
                             }
                         }
                     }
@@ -174,6 +186,9 @@ struct MoneyEditor: View {
             .onAppear {
                 if isNew { nameFocused = true }
             }
+            .onChange(of: nameFocused) { _, focused in
+                if !focused { fillCategory() }
+            }
         }
     }
 
@@ -182,6 +197,7 @@ struct MoneyEditor: View {
             ForEach(store.categories, id: \.self) { category in
                 Button {
                     entry.category = category
+                    guessedCategory = nil
                 } label: {
                     Label(category, systemImage: MoneyStyle.symbol(for: category))
                 }
@@ -197,10 +213,17 @@ struct MoneyEditor: View {
                 Text("Category")
                     .foregroundStyle(.primary)
                 Spacer()
-                if entry.category.isEmpty {
+                if isGuessing && entry.category.isEmpty {
+                    ProgressView()
+                } else if entry.category.isEmpty {
                     Text("Choose")
                         .foregroundStyle(.secondary)
                 } else {
+                    if entry.category == guessedCategory {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(Senku.Palette.saiyan)
+                            .accessibilityLabel("Chosen by Apple Intelligence")
+                    }
                     Label(entry.category, systemImage: MoneyStyle.symbol(for: entry.category))
                         .foregroundStyle(.secondary)
                 }
@@ -208,6 +231,38 @@ struct MoneyEditor: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
+        }
+    }
+
+    /// A typed name with no category gets one: the one it had before if the
+    /// name has been used, otherwise Apple Intelligence's pick, if the phone
+    /// has it.
+    private func fillCategory() {
+        guard kind == .expenses,
+              entry.category.isEmpty || entry.category == guessedCategory else { return }
+        let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+
+        if let used = store.suggestions(for: name).first(where: {
+            $0.name.caseInsensitiveCompare(name) == .orderedSame && !$0.category.isEmpty
+        }) {
+            entry.category = used.category
+            guessedCategory = nil
+            return
+        }
+
+        guard ExpenseCategoryGuesser.isAvailable else { return }
+        let categories = store.categories
+        isGuessing = true
+        Task {
+            let guess = await ExpenseCategoryGuesser.guess(name, from: categories)
+            isGuessing = false
+            // Still the same name, and nobody has chosen in the meantime.
+            guard let guess,
+                  entry.name.trimmingCharacters(in: .whitespacesAndNewlines) == name,
+                  entry.category.isEmpty || entry.category == guessedCategory else { return }
+            entry.category = guess
+            guessedCategory = guess
         }
     }
 

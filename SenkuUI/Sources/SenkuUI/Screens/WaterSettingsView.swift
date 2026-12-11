@@ -57,27 +57,31 @@ struct WaterSettingsView: View {
 
             Section {
                 ForEach(store.settings.containers) { container in
-                    HStack(spacing: 12) {
-                        VesselIcon(vessel: .forSize(container.millilitres), size: 20)
-                            .frame(width: 24, height: 22)
-                            .foregroundStyle(Senku.Palette.deficit)
+                    TapToEdit { focus in
+                        HStack(spacing: 12) {
+                            VesselIcon(vessel: .forSize(container.millilitres), size: 20)
+                                .frame(width: 24, height: 22)
+                                .foregroundStyle(Senku.Palette.deficit)
 
-                        // The name is fixed. Three vessels named glass, bottle
-                        // and jug are what everyone has, the icon follows the
-                        // size rather than the word, and a renameable label is
-                        // a field to fill in for no gain.
-                        Text(container.name)
+                            // The name is fixed. Three vessels named glass, bottle
+                            // and jug are what everyone has, the icon follows the
+                            // size rather than the word, and a renameable label is
+                            // a field to fill in for no gain.
+                            Text(container.name)
 
-                        Spacer(minLength: 8)
+                            Spacer(minLength: 8)
 
-                        TextField("250", value: size(of: container), format: .number)
-                            #if os(iOS)
-                            .keyboardType(.numberPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 64)
-                            .monospacedDigit()
-                        Text("ml").foregroundStyle(.secondary)
+                            TextField("250", value: size(of: container), format: .number)
+                                #if os(iOS)
+                                .keyboardType(.numberPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 64)
+                                .monospacedDigit()
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
+                            Text("ml").foregroundStyle(.secondary)
+                        }
                     }
                 }
             } header: {

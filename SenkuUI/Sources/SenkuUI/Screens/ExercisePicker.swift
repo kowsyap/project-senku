@@ -691,11 +691,7 @@ struct ExerciseInfoSheet: View {
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    // The text colour rather than the page's accent: the PR
-                    // page's indigo, on a dark button, was barely there.
-                    Button("Done", action: onClose)
-                        .fontWeight(.semibold)
-                        .tint(.primary)
+                    CloseButton(action: onClose)
                 }
             }
             .confirmationDialog(

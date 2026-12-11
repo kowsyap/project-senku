@@ -58,24 +58,28 @@ struct PlateRackEditor: View {
                         .buttonStyle(.plain)
                     }
 
-                    LabeledContent("Anything else") {
-                        HStack(spacing: 6) {
-                            TextField(
-                                "Bar",
-                                value: Binding(
-                                    get: { set.bar },
-                                    set: { plates.setBar($0, in: unitSystem) }
-                                ),
-                                format: .number.precision(.fractionLength(0...1))
-                            )
-                            #if os(iOS)
-                            .keyboardType(.decimalPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 70)
+                    TapToEdit { focus in
+                        LabeledContent("Anything else") {
+                            HStack(spacing: 6) {
+                                TextField(
+                                    "Bar",
+                                    value: Binding(
+                                        get: { set.bar },
+                                        set: { plates.setBar($0, in: unitSystem) }
+                                    ),
+                                    format: .number.precision(.fractionLength(0...1))
+                                )
+                                #if os(iOS)
+                                .keyboardType(.decimalPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 70)
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
 
-                            Text(unitSystem.massLabel)
-                                .foregroundStyle(.secondary)
+                                Text(unitSystem.massLabel)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 } header: {
