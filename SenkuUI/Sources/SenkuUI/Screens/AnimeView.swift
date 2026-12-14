@@ -16,16 +16,15 @@ public struct AnimeView: View {
     @Bindable private var store: AnimeStore
 
     @State private var search = ""
-    /// Opens on what is airing — the handful of shows with an episode out this
-    /// week is the reason to look at a list of 179 — or on everything, for a
-    /// collection with nothing airing, rather than an empty list.
-    @State private var status: AnimeStatus? = .airing
+    /// Opens on All, which is the catalogue: the shelves are the front page.
+    @State private var status: AnimeStatus?
     @State private var sort: AnimeSort = .status
     @State private var reversed = false
     @State private var editing: AnimeEntry?
     @State private var isAdding = false
     @State private var isAdjusting = false
     @State private var deleting: AnimeEntry?
+    @Namespace private var posters
     /// The screen last looked at, kept across launches.
     @AppStorage("senku.watchlist.screen.v1", store: SenkuStorage.shared) private var screenID = ""
 
@@ -52,11 +51,8 @@ public struct AnimeView: View {
             }
         }
         .senkuBottomBarInset()
-        // Chosen afresh for each collection opened: Airing where something is,
-        // All where nothing is.
-        .task(id: current?.id) {
-            status = store.list(status: .airing, screen: current?.id).isEmpty ? nil : .airing
-        }
+        // Every collection opens on All.
+        .task(id: current?.id) { status = nil }
         .navigationTitle(current.flatMap { $0.name.isEmpty ? nil : $0.name } ?? "Watchlist")
         #if os(iOS)
         // Small from the start once there is a choice of screens: the picker
@@ -102,6 +98,8 @@ public struct AnimeView: View {
             NavigationStack {
                 AnimeEditor(entry: entry, store: store)
             }
+            // Grows out of the cover that was tapped, on the shelf.
+            .zoomsFrom(entry.id, in: posters)
         }
         .alert(
             "Remove “\(deleting?.title ?? "")”?",
@@ -120,10 +118,21 @@ public struct AnimeView: View {
     private var list: some View {
         List {
             searchRow
-            summary
-            filters
+            hangingHeader
 
-            if shown.isEmpty {
+            if isCatalogue {
+                ForEach(Array(shelves.enumerated()), id: \.element.title) { index, shelf in
+                    CatalogueShelf(
+                        title: shelf.title,
+                        driftSpeed: 11 + CGFloat(index % 3) * 3,
+                        entries: shelf.entries,
+                        namespace: posters,
+                        tint: tint(for:),
+                        onOpen: { editing = $0 },
+                        statusMenu: statusMenu(for:)
+                    )
+                }
+            } else if shown.isEmpty {
                 if search.isEmpty {
                     Text("Nothing here yet")
                         .foregroundStyle(.secondary)
@@ -147,18 +156,64 @@ public struct AnimeView: View {
                         }
                     }
                     // The edit made most often, without opening the form for it.
-                    .contextMenu {
-                        ForEach(AnimeStatus.options(isMovie: entry.isMovie)) { candidate in
-                            Button {
-                                store.setStatus(candidate, for: entry.id)
-                            } label: {
-                                Label(candidate.title, systemImage: candidate.symbol)
-                            }
-                            .disabled(candidate == entry.status)
-                        }
-                    }
+                    .contextMenu { statusMenu(for: entry) }
                 }
             }
+        }
+    }
+
+    /// "All", not searching, and something to show: the list becomes shelves,
+    /// one per genre, covers side by side. A search, or a single status, is
+    /// looking for something in particular, and reads better as a list.
+    private var isCatalogue: Bool {
+        status == nil && search.trimmingCharacters(in: .whitespaces).isEmpty && !shown.isEmpty
+    }
+
+    /// One shelf per genre, the fullest first. A title sits on every shelf its
+    /// genres name, as a book can be in two sections of a shop.
+    ///
+    /// A genre every title shares is left off — on an Animation collection,
+    /// an "Animation" shelf would just be the whole list again — unless it is
+    /// the only one there is. Titles with no genre at all go last.
+    private var shelves: [(title: String, entries: [AnimeEntry])] {
+        let entries = shown
+        var order: [String] = []
+        var names: [String: String] = [:]
+        var byGenre: [String: [AnimeEntry]] = [:]
+        var unsorted: [AnimeEntry] = []
+
+        for entry in entries {
+            if entry.genres.isEmpty { unsorted.append(entry); continue }
+            var seen = Set<String>()
+            for genre in entry.genres {
+                let key = genre.lowercased()
+                guard seen.insert(key).inserted else { continue }
+                if names[key] == nil { names[key] = genre; order.append(key) }
+                byGenre[key, default: []].append(entry)
+            }
+        }
+
+        var keys = order.sorted {
+            let (a, b) = (byGenre[$0]!.count, byGenre[$1]!.count)
+            return a != b ? a > b : names[$0]!.localizedCaseInsensitiveCompare(names[$1]!) == .orderedAscending
+        }
+        let narrower = keys.filter { byGenre[$0]!.count < entries.count }
+        if !narrower.isEmpty { keys = narrower }
+
+        var result = keys.map { (title: names[$0]!, entries: byGenre[$0]!) }
+        if !unsorted.isEmpty { result.append((title: "No genre", entries: unsorted)) }
+        return result
+    }
+
+    @ViewBuilder
+    private func statusMenu(for entry: AnimeEntry) -> some View {
+        ForEach(AnimeStatus.options(isMovie: entry.isMovie)) { candidate in
+            Button {
+                store.setStatus(candidate, for: entry.id)
+            } label: {
+                Label(candidate.title, systemImage: candidate.symbol)
+            }
+            .disabled(candidate == entry.status)
         }
     }
 
@@ -168,33 +223,40 @@ public struct AnimeView: View {
     /// typed until it was a scrolling wall of them. Searching finds a genre in
     /// one gesture; a permanent pill for each is a filter you pay for on every
     /// visit whether or not you use it.
-    private var filters: some View {
-        Section {
+    /// Centred on the sign while they fit; scrolling sideways once they don't.
+    private var filterPills: some View {
+        ViewThatFits(in: .horizontal) {
+            pillRow
+                .frame(maxWidth: .infinity)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    chip("All \(store.count(on: current?.id))", isOn: status == nil) {
-                        status = nil
-                    }
-
-                    // Only statuses with something in them: a "Dropped 0" pill
-                    // is a tap to an empty list. The chosen one stays even at
-                    // zero, so it can still be tapped off.
-                    ForEach(AnimeStatus.allCases.filter {
-                        $0 == status || store.count($0, on: current?.id) > 0
-                    }) { candidate in
-                        chip(
-                            "\(candidate.title) \(store.count(candidate, on: current?.id))",
-                            isOn: status == candidate,
-                            tint: tint(for: candidate)
-                        ) {
-                            status = status == candidate ? nil : candidate
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
+                pillRow
             }
-            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
         }
+    }
+
+    private var pillRow: some View {
+        HStack(spacing: 6) {
+            chip("All \(store.count(on: current?.id))", isOn: status == nil) {
+                status = nil
+            }
+
+            // Only statuses with something in them: a "Dropped 0" pill
+            // is a tap to an empty list. The chosen one stays even at
+            // zero, so it can still be tapped off.
+            ForEach(AnimeStatus.allCases.filter {
+                $0 == status || store.count($0, on: current?.id) > 0
+            }) { candidate in
+                chip(
+                    "\(candidate.title) \(store.count(candidate, on: current?.id))",
+                    isOn: status == candidate,
+                    tint: tint(for: candidate)
+                ) {
+                    status = status == candidate ? nil : candidate
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .fixedSize()
     }
 
     /// Search, with sort beside it.
@@ -233,19 +295,30 @@ public struct AnimeView: View {
         }
     }
 
-    /// What the list adds up to, across the top.
-    private var summary: some View {
+    /// The totals card, with the filter pills hung beneath it like a sign on
+    /// two ropes, swaying a little as if in a breeze.
+    private var hangingHeader: some View {
         let totals = store.totals(on: current?.id)
 
         return Section {
-            HStack(spacing: 0) {
-                total("\(totals.titles)", "titles")
-                Divider().frame(height: 28)
-                total("\(totals.seasons)", "seasons")
-                Divider().frame(height: 28)
-                total("\(totals.episodes)", "episodes")
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    total("\(totals.titles)", "titles")
+                    Divider().frame(height: 28)
+                    total("\(totals.seasons)", "seasons")
+                    Divider().frame(height: 28)
+                    total("\(totals.episodes)", "episodes")
+                }
+                .padding(.vertical, 12)
+                .background(CardFill.colour, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                HangingSign {
+                    filterPills
+                }
             }
-            .padding(.vertical, 4)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
     }
 
@@ -303,9 +376,11 @@ public struct AnimeView: View {
 
             Spacer(minLength: 8)
 
-            Text(entry.status.title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(tint(for: entry.status))
+            // The rating, as on the covers. The status is left to the filter
+            // above and the poster's own mark.
+            if let rating = entry.rating {
+                CoverRating(rating: rating, isPlain: true)
+            }
         }
         .padding(.vertical, 2)
         // Tappable across its width, not only on the text.
@@ -372,6 +447,9 @@ struct AnimePoster: View {
     let status: AnimeStatus
     let tint: Color
     var width: CGFloat = 40
+    /// Told whether the picture arrived: true once it shows, false for a link
+    /// that gave nothing.
+    var onLoad: ((Bool) -> Void)? = nil
 
     private var height: CGFloat { width * 1.45 }   // the usual poster shape
 
@@ -380,6 +458,10 @@ struct AnimePoster: View {
             switch phase {
             case .success(let image):
                 image.resizable().scaledToFill()
+                    .onAppear { onLoad?(true) }
+            case .failure:
+                placeholder
+                    .onAppear { onLoad?(false) }
             case .empty where url != nil:
                 ZStack {
                     tint.opacity(0.10)
@@ -410,6 +492,10 @@ struct AnimeEditor: View {
     @State private var entry: AnimeEntry
     @State private var genreText: String
     @State private var detailBySeason: Bool
+    /// The link is hidden behind its picture once the picture shows, and
+    /// comes back when the picture is tapped to change it.
+    @State private var posterLoaded = false
+    @State private var isChangingPoster = false
     @Bindable var store: AnimeStore
 
     private let isNew: Bool
@@ -420,6 +506,38 @@ struct AnimeEditor: View {
         _detailBySeason = State(initialValue: entry.isDetailed)
         self.store = store
         self.isNew = isNew
+    }
+
+    /// The score and its word above a ruler from 1 to 10.
+    private var ratingSection: some View {
+        let rating = entry.rating
+        return Section {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if let rating {
+                        Text("\(rating)")
+                            .font(.system(size: 40, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(RatingBadge.tint(for: rating))
+                            .contentTransition(.numericText(value: Double(rating)))
+                    }
+                    Text(rating.map { AnimeRating.word(for: $0) } ?? "Not rated")
+                        .font(.headline)
+                        .foregroundStyle(rating == nil ? Color.secondary : Color.primary)
+                    Spacer()
+                    if rating != nil {
+                        Button("Clear") { withAnimation(.snappy) { entry.rating = nil } }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                    }
+                }
+
+                RatingRuler(rating: $entry.rating)
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("Your rating")
+        }
     }
 
     /// The model decides, so an import cannot add what the form would refuse.
@@ -463,6 +581,8 @@ struct AnimeEditor: View {
 
             episodeSection
 
+            ratingSection
+
             Section {
                 TextField("Notes", text: $entry.note, axis: .vertical)
                     .lineLimit(2...6)
@@ -476,19 +596,31 @@ struct AnimeEditor: View {
                         url: entry.posterURL,
                         status: entry.status,
                         tint: Senku.Palette.protein,
-                        width: 62
+                        width: 62,
+                        onLoad: { posterLoaded = $0 }
                     )
+                    .onTapGesture { withAnimation(.snappy) { isChangingPoster = true } }
 
-                    TextField("Poster image URL", text: imageBinding, axis: .vertical)
-                        .lineLimit(1...3)
-                        .font(.footnote)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        #endif
+                    if isChangingPoster || !posterLoaded || entry.posterURL == nil {
+                        TextField("Poster image URL", text: imageBinding, axis: .vertical)
+                            .lineLimit(1...3)
+                            .font(.footnote)
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            #endif
+                    } else {
+                        Button("Change poster") {
+                            withAnimation(.snappy) { isChangingPoster = true }
+                        }
+                        .font(.subheadline)
+                        Spacer(minLength: 0)
+                    }
                 }
                 .padding(.vertical, 2)
+                // Typing a link keeps the field open once its picture arrives.
+                .onChange(of: entry.imageURL) { _, _ in isChangingPoster = true }
             }
 
             if !isNew {
@@ -830,6 +962,527 @@ struct WatchlistAdjustView: View {
     private func add() {
         store.addScreen(draft)
         draft = ""
+    }
+}
+#endif
+
+#if !os(watchOS)
+/// One genre's shelf: its name, then its covers in a row that scrolls
+/// sideways and settles on a cover.
+///
+/// Covers tilt and shrink a little as they slide off either edge, the way
+/// books on a shelf turn away from you, and press in when held.
+private struct CatalogueShelf<Menu: View>: View {
+    let title: String
+    /// Points a second the shelf creeps along by itself when left alone.
+    let driftSpeed: CGFloat
+    let entries: [AnimeEntry]
+    let namespace: Namespace.ID
+    let tint: (AnimeStatus) -> Color
+    let onOpen: (AnimeEntry) -> Void
+    @ViewBuilder let statusMenu: (AnimeEntry) -> Menu
+
+    @State private var appeared = false
+
+    private let coverWidth: CGFloat = 112
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title)
+                        .font(.title3.weight(.bold))
+                    Text("\(entries.count)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .padding(.horizontal, 20)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            Button { onOpen(entry) } label: { cover(entry) }
+                                .buttonStyle(CoverPress())
+                                .contextMenu { statusMenu(entry) }
+                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                    content
+                                        .scaleEffect(phase.isIdentity ? 1 : 0.86)
+                                        .opacity(phase.isIdentity ? 1 : 0.55)
+                                        .rotation3DEffect(
+                                            .degrees(phase.value * -18),
+                                            axis: (x: 0, y: 1, z: 0),
+                                            perspective: 0.6
+                                        )
+                                }
+                                // Covers deal in from the right on first sight,
+                                // one after another.
+                                .offset(x: appeared ? 0 : 40)
+                                .opacity(appeared ? 1 : 0)
+                                .animation(
+                                    .spring(response: 0.5, dampingFraction: 0.8)
+                                        .delay(Double(min(index, 6)) * 0.05),
+                                    value: appeared
+                                )
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 4)
+                }
+                // No snapping to covers: it would round the slow drift
+                // below into a jump from one cover to the next.
+                .drifting(speed: driftSpeed)
+                // Covers run to the screen's edges rather than stopping at the
+                // card's, as a shelf runs on past the frame.
+                .scrollClipDisabled()
+            }
+            .padding(.vertical, 8)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .onAppear { appeared = true }
+        }
+        .listSectionSeparator(.hidden)
+        .fullWidth()
+    }
+
+    private func cover(_ entry: AnimeEntry) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AnimePoster(url: entry.posterURL, status: entry.status, tint: tint(entry.status), width: coverWidth)
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 4)
+                .overlay(alignment: .bottom) {
+                    if let rating = entry.rating {
+                        CoverRating(rating: rating)
+                            .padding(.bottom, 6)
+                    }
+                }
+                .zoomSource(entry.id, in: namespace)
+
+            Text(entry.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(width: coverWidth)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Pressed in and dimmed while held, sprung back on release.
+private struct CoverPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+private extension View {
+    /// A section without the inset list's side margins, so a shelf can run
+    /// to the screen's edges. The rows clip to the section, so without this
+    /// the last cover was cut off a margin short of the edge.
+    @ViewBuilder
+    func fullWidth() -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            listSectionMargins(.horizontal, 0)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// The zoom from a cover into its sheet, where the system has it (iOS 18).
+    @ViewBuilder
+    func zoomSource(_ id: UUID, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            matchedTransitionSource(id: id, in: namespace)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func zoomsFrom(_ id: UUID, in namespace: Namespace.ID) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+#endif
+
+#if !os(watchOS)
+/// A rating on a cover: the number, in its colour, on a dark pill that reads
+/// over any poster.
+struct RatingBadge: View {
+    let rating: Int
+
+    /// Red for the bottom, violet, blue, green, and gold kept for a 10 alone.
+    /// Amber was the middle once, and beside gold the two read as one colour.
+    static let violet = Color(red: 0.62, green: 0.45, blue: 0.92)
+
+    static func tint(for rating: Int) -> Color {
+        switch rating {
+        case ...3: Senku.Palette.warning
+        case 4...5: violet
+        case 6...7: Senku.Palette.protein
+        case 8...9: Senku.Palette.surplus
+        default: Senku.Palette.saiyan
+        }
+    }
+
+    var body: some View {
+        Text("\(rating)")
+            .font(.system(size: 13, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(Self.tint(for: rating))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.black.opacity(0.72), in: .capsule)
+            .overlay(Capsule().stroke(Self.tint(for: rating).opacity(0.6), lineWidth: 1))
+            .accessibilityLabel("Rated \(rating), \(AnimeRating.word(for: rating))")
+    }
+}
+#endif
+
+#if !os(watchOS)
+/// A rating on a catalogue cover, centred at the foot: the score large in
+/// gold, a star over a small "/10" beside it.
+struct CoverRating: View {
+    let rating: Int
+    /// Bare: no glass and no outline, larger — for the list, where it sits
+    /// on the plain row rather than on a poster.
+    var isPlain = false
+
+    private let gold = Senku.Palette.saiyan
+    private var scale: CGFloat { isPlain ? 1.3 : 1 }
+
+    var body: some View {
+        let figure = HStack(alignment: .bottom, spacing: 0) {
+            Text("\(rating)")
+                .font(.system(size: 25 * scale, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+            // Tucked against the number: a "/10" one space off read as a
+            // separate thing.
+            VStack(alignment: .leading, spacing: -1) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 7 * scale, weight: .bold))
+                    .padding(.leading, 1)
+                Text("/10")
+                    .font(.system(size: 8 * scale, weight: .bold, design: .rounded))
+                    .fixedSize()
+            }
+            .padding(.bottom, 4 * scale)
+        }
+        .foregroundStyle(gold)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rated \(rating) out of 10, \(AnimeRating.word(for: rating))")
+
+        if isPlain {
+            figure
+        } else {
+            figure
+                .padding(.horizontal, 9)
+                .padding(.vertical, 1)
+                .glassCapsule()
+                .overlay(Capsule().stroke(gold.opacity(0.45), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+        }
+    }
+}
+#endif
+
+#if !os(watchOS)
+private extension View {
+    /// Liquid glass where the system has it, frosted glass before; darkened a
+    /// touch either way so gold stays readable on a bright poster.
+    @ViewBuilder
+    func glassCapsule() -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.tint(.black.opacity(0.6)), in: .capsule)
+        } else {
+            background(.ultraThinMaterial.opacity(0.9), in: .capsule)
+                .background(.black.opacity(0.3), in: .capsule)
+        }
+        #else
+        background(.ultraThinMaterial, in: .capsule)
+        #endif
+    }
+}
+#endif
+
+#if !os(watchOS)
+/// A rating scale drawn like a ruler: a gold track filled to the score, a
+/// tick and a number under each point, and a glass thumb that snaps to them.
+/// Drag along it or tap a point.
+struct RatingRuler: View {
+    @Binding var rating: Int?
+
+    private let points = Array(AnimeRating.range)
+    /// The rating colours from 1 to 10, as a gradient along the track.
+    static let spectrum: [Color] = [
+        Senku.Palette.warning, RatingBadge.violet, Senku.Palette.protein,
+        Senku.Palette.surplus, Senku.Palette.saiyan,
+    ]
+    /// Room at each end for half the thumb.
+    private let inset: CGFloat = 22
+    private let trackY: CGFloat = 18
+
+    var body: some View {
+        GeometryReader { geo in
+            let usable = max(1, geo.size.width - inset * 2)
+            let x = { (value: Int) -> CGFloat in
+                inset + usable * CGFloat(value - 1) / CGFloat(points.count - 1)
+            }
+
+            ZStack(alignment: .topLeading) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.22))
+                    .frame(width: geo.size.width - inset * 2 + 8, height: 8)
+                    .position(x: geo.size.width / 2, y: trackY)
+
+                if let rating {
+                    // The whole scale's colours, red through to gold, shown as
+                    // far as the score: a higher score uncovers more of them.
+                    let full = geo.size.width - inset * 2 + 8
+                    Capsule()
+                        .fill(LinearGradient(colors: Self.spectrum, startPoint: .leading, endPoint: .trailing))
+                        .frame(width: full, height: 8)
+                        .mask(alignment: .leading) {
+                            Capsule().frame(width: x(rating) - inset + 8)
+                        }
+                        .position(x: geo.size.width / 2, y: trackY)
+                }
+
+                ForEach(points, id: \.self) { value in
+                    let isOn = value == rating
+                    let reached = value <= (rating ?? 0)
+                    let colour = reached ? RatingBadge.tint(for: value) : Color.secondary
+                    Rectangle()
+                        .fill(colour.opacity(reached ? 1 : 0.7))
+                        .frame(width: 1.5, height: 6)
+                        .position(x: x(value), y: trackY + 13)
+                    Text("\(value)")
+                        .font(.system(size: isOn ? 15 : 13, weight: isOn ? .heavy : .semibold, design: .rounded))
+                        .foregroundStyle(colour)
+                        .position(x: x(value), y: trackY + 30)
+                }
+
+                if let rating {
+                    Capsule()
+                        .fill(.clear)
+                        .frame(width: 46, height: 30)
+                        .rulerThumbGlass()
+                        .overlay(Capsule().stroke(.white.opacity(0.35), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+                        .position(x: x(rating), y: trackY)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let fraction = (drag.location.x - inset) / usable
+                        let value = Int((fraction * CGFloat(points.count - 1)).rounded()) + 1
+                        let clamped = AnimeRating.clamped(value)
+                        if clamped != rating {
+                            withAnimation(.snappy(duration: 0.18)) { rating = clamped }
+                        }
+                    }
+            )
+        }
+        .frame(height: 60)
+        .sensoryFeedback(.selection, trigger: rating)
+        .accessibilityElement()
+        .accessibilityLabel("Your rating")
+        .accessibilityValue(rating.map { "\($0), \(AnimeRating.word(for: $0))" } ?? "Not rated")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: rating = AnimeRating.clamped((rating ?? 0) + 1)
+            case .decrement: rating = rating.map { AnimeRating.clamped($0 - 1) }
+            @unknown default: break
+            }
+        }
+    }
+}
+
+private extension View {
+    /// The thumb: clear glass where the system has it, frosted before.
+    @ViewBuilder
+    func rulerThumbGlass() -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            background(.ultraThinMaterial, in: .capsule)
+        }
+        #else
+        background(.ultraThinMaterial, in: .capsule)
+        #endif
+    }
+}
+#endif
+
+#if !os(watchOS)
+/// The colour of a list's cards, for one drawn by hand.
+enum CardFill {
+    static var colour: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color.secondary.opacity(0.08)
+        #endif
+    }
+}
+
+/// A card hung on two ropes from whatever is above it, swinging gently.
+///
+/// The ropes are tied to fixed points on the support and drawn to wherever
+/// the card's corners have swung to, so they stretch and lean with it rather
+/// than lifting off the support. The card swings like a pendulum — a little
+/// sideways, a little tilt — on two slow waves of different lengths so the
+/// motion never quite repeats. Still, with Reduce Motion on.
+struct HangingSign<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let ropeLength: CGFloat = 18
+    /// How far in from each side the ropes hang.
+    private let ropeInset: CGFloat = 44
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let wave = reduceMotion ? 0 : sin(t * 0.9) + 0.25 * sin(t * 2.3 + 1)
+            let angle = wave * 1.2          // degrees of tilt
+            let drift = CGFloat(wave) * 3   // points of sideways swing
+
+            VStack(spacing: 0) {
+                Color.clear.frame(height: ropeLength)
+                content
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(CardFill.colour, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .shadow(color: .black.opacity(0.08), radius: 6, y: 4)
+                    .rotationEffect(.degrees(angle), anchor: .top)
+                    .offset(x: drift)
+            }
+            .overlay(alignment: .top) {
+                ropes(angle: angle, drift: drift)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func ropes(angle: Double, drift: CGFloat) -> some View {
+        Canvas { context, size in
+            let width = size.width
+            let radians = angle * .pi / 180
+            let colour = Color.secondary.opacity(0.55)
+
+            for x in [ropeInset, width - ropeInset] {
+                let anchor = CGPoint(x: x, y: 0)
+                // Where this corner of the card has swung to: turned about the
+                // card's top centre, then carried sideways.
+                let fromCentre = x - width / 2
+                let end = CGPoint(
+                    x: width / 2 + drift + fromCentre * cos(radians),
+                    y: ropeLength + fromCentre * sin(radians)
+                )
+
+                var rope = Path()
+                rope.move(to: anchor)
+                rope.addLine(to: end)
+                context.stroke(rope, with: .color(colour), lineWidth: 1.5)
+
+                context.fill(
+                    Path(ellipseIn: CGRect(x: anchor.x - 2.5, y: anchor.y - 1, width: 5, height: 5)),
+                    with: .color(Color.secondary.opacity(0.7))
+                )
+                context.stroke(
+                    Path(ellipseIn: CGRect(x: end.x - 3, y: end.y - 3, width: 6, height: 6)),
+                    with: .color(Color.secondary.opacity(0.7)),
+                    lineWidth: 1.5
+                )
+            }
+        }
+        .frame(height: ropeLength + 8)
+    }
+}
+
+private extension View {
+    /// Lets a shelf creep along by itself; nothing before iOS 18, which lacks
+    /// the scroll position it needs.
+    @ViewBuilder
+    func drifting(speed: CGFloat) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            modifier(ShelfDrift(speed: speed))
+        } else {
+            self
+        }
+    }
+}
+
+/// A shelf that moves slowly on its own while nobody is touching it, to one
+/// end and back again. A touch stops it where it is; it starts again a few
+/// seconds after the scroll comes to rest, from wherever that left it.
+@available(iOS 18.0, macOS 15.0, *)
+private struct ShelfDrift: ViewModifier {
+    let speed: CGFloat
+
+    @State private var position = ScrollPosition(edge: .leading)
+    @State private var offset: CGFloat = 0
+    @State private var maxOffset: CGFloat = 0
+    @State private var direction: CGFloat = 1
+    @State private var isTouching = false
+    @State private var resumeAt = Date.now.addingTimeInterval(1.5)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.width - geometry.containerSize.width
+            } action: { _, overflow in
+                maxOffset = max(0, overflow)
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.x
+            } action: { _, x in
+                if isTouching { offset = x }
+            }
+            .onScrollPhaseChange { _, phase in
+                isTouching = phase != .idle
+                if phase == .idle { resumeAt = .now.addingTimeInterval(3) }
+            }
+            .task(id: reduceMotion) {
+                guard !reduceMotion else { return }
+                var last = Date.now
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(33))
+                    let now = Date.now
+                    let step = now.timeIntervalSince(last)
+                    last = now
+                    guard !isTouching, now >= resumeAt, maxOffset > 0 else { continue }
+
+                    offset += direction * speed * step
+                    if offset >= maxOffset { offset = maxOffset; direction = -1 }
+                    if offset <= 0 { offset = 0; direction = 1 }
+                    position.scrollTo(x: offset)
+                }
+            }
     }
 }
 #endif

@@ -132,6 +132,25 @@ public struct AnimeSeason: Identifiable, Codable, Hashable, Sendable {
 /// So both are allowed: fill in ``seasons`` and the total is computed, or leave
 /// them empty and give ``totalEpisodes`` directly. ``episodeCount`` answers the
 /// question either way, and nothing above this needs to know which was used.
+/// A personal score out of ten, and the word each number means.
+public enum AnimeRating {
+    public static let range = 1...10
+
+    /// Index 0 is 1. Low to high: from not worth the time to all-time great.
+    public static let words = [
+        "Trash", "Rough", "Meh", "Mid", "Decent",
+        "Solid", "Banger", "Cooked", "Elite", "Legendary",
+    ]
+
+    public static func word(for rating: Int) -> String {
+        words[clamped(rating) - 1]
+    }
+
+    public static func clamped(_ rating: Int) -> Int {
+        min(range.upperBound, max(range.lowerBound, rating))
+    }
+}
+
 public struct AnimeEntry: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public var title: String
@@ -173,6 +192,13 @@ public struct AnimeEntry: Identifiable, Codable, Hashable, Sendable {
     /// screens existed still reads; see ``screens``.
     public var screenIDs: [UUID]?
 
+    /// Your own score, 1 to 10, or none yet. See ``AnimeRating`` for the word
+    /// each number stands for. Optional in storage, so lists saved before
+    /// ratings existed still read.
+    public var rating: Int? {
+        didSet { rating = rating.map(AnimeRating.clamped) }
+    }
+
     public init(
         id: UUID = UUID(),
         title: String,
@@ -186,9 +212,11 @@ public struct AnimeEntry: Identifiable, Codable, Hashable, Sendable {
         note: String = "",
         addedAt: Date = .now,
         updatedAt: Date = .now,
-        screens: [UUID] = []
+        screens: [UUID] = [],
+        rating: Int? = nil
     ) {
         self.id = id
+        self.rating = rating.map(AnimeRating.clamped)
         self.title = title
         self.genres = genres.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         self.status = status
@@ -306,6 +334,7 @@ public enum AnimeSort: String, CaseIterable, Identifiable, Sendable {
     case recentlyAdded
     case recentlyUpdated
     case episodes
+    case rating
 
     public var id: String { rawValue }
 
@@ -316,6 +345,7 @@ public enum AnimeSort: String, CaseIterable, Identifiable, Sendable {
         case .recentlyAdded: "Recently added"
         case .recentlyUpdated: "Recently changed"
         case .episodes: "Episode count"
+        case .rating: "Your rating"
         }
     }
 
@@ -346,6 +376,12 @@ public enum AnimeSort: String, CaseIterable, Identifiable, Sendable {
             entries.sorted { $0.updatedAt > $1.updatedAt }
         case .episodes:
             entries.sorted { ($0.episodeCount ?? 0) > ($1.episodeCount ?? 0) }
+        case .rating:
+            // Best first, unrated last, alphabetical within a score.
+            entries.sorted {
+                let (a, b) = ($0.rating ?? 0, $1.rating ?? 0)
+                return a != b ? a > b : $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+            }
         }
     }
 }

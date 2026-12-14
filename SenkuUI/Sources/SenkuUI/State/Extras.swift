@@ -1,6 +1,9 @@
 #if !os(watchOS)
 import Foundation
 import Observation
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// A feature you add or take away in Settings, rather than one the app always
 /// carries. Neither has anything to do with training, which is why they are
@@ -166,8 +169,19 @@ public final class ExtraStore {
         return installed.contains(extra)
     }
 
+    /// Whether an extra is added, read straight from storage — for a widget,
+    /// which has no store of its own.
+    public nonisolated static func isInstalled(_ extra: Extra, defaults: UserDefaults = SenkuStorage.shared) -> Bool {
+        installed(in: defaults).contains(extra)
+    }
+
     private func persist() {
         defaults.set(installed.map(\.rawValue).sorted(), forKey: Self.storageKey)
+        // The money widgets show a "not added" face while their extra is out.
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: "SenkuExpenses")
+        WidgetCenter.shared.reloadTimelines(ofKind: "SenkuIncome")
+        #endif
     }
 }
 #endif

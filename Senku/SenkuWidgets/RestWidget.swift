@@ -13,6 +13,8 @@ struct RestWidget: Widget {
         StaticConfiguration(kind: "SenkuRest", provider: RestProvider()) { entry in
             RestWidgetEntryView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
+                // Around the buttons, which start a rest of their own.
+                .widgetURL(URL(string: "senku://rest"))
         }
         .configurationDisplayName("Rest timer")
         .description("Start a rest, and see the one you are on.")

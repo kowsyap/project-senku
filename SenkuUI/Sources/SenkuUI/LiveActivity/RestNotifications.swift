@@ -165,7 +165,7 @@ public enum RestNotifications {
         guard seconds > 0 else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "Rest over"
+        content.title = "⏱️ Rest over"
         content.body = "Time for your next set."
         content.sound = alertSound
         content.interruptionLevel = .timeSensitive

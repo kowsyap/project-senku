@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 import SenkuCore
 
 /// Spends, or income: entries filed by month, kept like everything else as
@@ -136,6 +139,9 @@ public final class MoneyStore {
     private func persist() {
         guard let data = try? JSONEncoder().encode(entries) else { return }
         defaults.set(data, forKey: storageKey)
+        #if canImport(WidgetKit) && !os(watchOS)
+        WidgetCenter.shared.reloadTimelines(ofKind: kind == .expenses ? "SenkuExpenses" : "SenkuIncome")
+        #endif
     }
 
     private func persistCategories() {

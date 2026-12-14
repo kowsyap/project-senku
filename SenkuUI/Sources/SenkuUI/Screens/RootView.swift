@@ -326,12 +326,22 @@ public struct RootView: View {
             // would be a link to a place you were already able to reach.
             switch url.host() {
             case "weigh-in": show(.weight)
+            case "rest": show(.rest)
             case "water": show(.water)
             case "food": show(.food)
+            // A money widget whose extra has been taken out lands on More,
+            // where it can be added back.
+            case "expenses": show(extras.isAvailable(.expenses) ? .expenses : .more)
+            case "income": show(extras.isAvailable(.income) ? .income : .more)
             default: break
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: ReminderRoute.didTap), perform: follow)
+        .onReceive(NotificationCenter.default.publisher(for: ReminderRoute.didTap).receive(on: RunLoop.main), perform: follow)
+        // A notification tapped while the app was closed is answered before
+        // this screen exists to hear about it, so it waits to be collected.
+        .task {
+            if let route = ReminderRoute.takePending() { follow(Notification(name: ReminderRoute.didTap, object: route)) }
+        }
         #if DEBUG
         // Debug builds only: open a plan file as though it had just been
         // picked, so a UI test can reach the preview past the system file
@@ -1112,6 +1122,7 @@ public struct RootView: View {
     /// screen the bar is not carrying lands under More rather than selecting a
     /// tab that is not on it.
     private func follow(_ note: Notification) {
+        _ = ReminderRoute.takePending()
         switch note.object as? ReminderRoute {
         case .water: show(.water)
         case .weight: show(.weight)

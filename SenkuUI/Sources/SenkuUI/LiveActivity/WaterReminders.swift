@@ -95,7 +95,7 @@ public enum WaterReminders {
 
         for (index, slot) in slots(settings).enumerated() {
             let content = UNMutableNotificationContent()
-            content.title = "Water"
+            content.title = "💧 Water"
             content.body = "Time for a drink."
             content.sound = .default
             content.categoryIdentifier = categoryID

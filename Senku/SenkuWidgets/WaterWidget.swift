@@ -14,10 +14,11 @@ struct WaterWidget: Widget {
         StaticConfiguration(kind: "SenkuWater", provider: WaterProvider()) { entry in
             WaterWidgetEntryView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
+                .widgetURL(URL(string: "senku://water"))
         }
         .configurationDisplayName("Water")
         .description("Today's total, and a tap to log a drink.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall])
     }
 }
 

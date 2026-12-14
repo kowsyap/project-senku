@@ -39,13 +39,17 @@ fi
 mkdir -p "$DD"
 echo "$DEVICE" >"$SAVED"
 
+# ENABLE_DEBUG_DYLIB=NO: a Debug build otherwise puts the code in a separate
+# dylib behind a stub, and Xcode then skips the App Intents metadata for the
+# app and its widgets. Without it the Live Activity's +30s and End buttons,
+# widget buttons and Siri phrases all do nothing.
 echo "Building..."
 cd "$REPO/Senku"
 LOG="$DD/build.log"
 mkdir -p "$DD"
 if ! xcodebuild -project Senku.xcodeproj -scheme Senku -configuration Debug \
     -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
-    -allowProvisioningUpdates build >"$LOG" 2>&1; then
+    -allowProvisioningUpdates ENABLE_DEBUG_DYLIB=NO build >"$LOG" 2>&1; then
   grep -E "error:" "$LOG" | sort -u || tail -20 "$LOG"
   echo "Build failed. Full log: $LOG" >&2
   exit 1

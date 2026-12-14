@@ -40,7 +40,7 @@ public enum CreatineReminder {
         }
 
         let content = UNMutableNotificationContent()
-        content.title = "Creatine"
+        content.title = "💊 Creatine"
         content.body = "Take it daily to stay saturated."
         content.sound = .default
 
