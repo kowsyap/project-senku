@@ -137,7 +137,7 @@ public struct RestTimerView: View {
             ScrollView { content }
             #endif
         }
-        .background(.background)
+        .pageBackground()
         .onReceive(NotificationCenter.default.publisher(for: RestDeepLink.didStart)) { _ in
             // A rest started, extended or ended from outside this screen — a
             // logged set, a widget, the Live Activity's End button.

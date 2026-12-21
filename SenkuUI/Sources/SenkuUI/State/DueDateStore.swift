@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import SenkuCore
+#if os(iOS)
+import WidgetKit
+#endif
 
 /// Bills, renewals and deadlines, kept like everything else: JSON in the App
 /// Group.
@@ -24,7 +27,7 @@ public final class DueDateStore {
         // in whatever time zone the phone is in by then.
         // Never when nothing loaded: a file that failed to read is not overwritten.
         if !items.isEmpty, let saved = defaults.data(forKey: Self.storageKey),
-           let current = try? JSONEncoder().encode(items), current != saved {
+           let current = try? Self.encoder.encode(items), current != saved {
             persist()
         }
     }
@@ -145,9 +148,24 @@ public final class DueDateStore {
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(items) else { return }
+        guard let data = try? Self.encoder.encode(items) else { return }
         defaults.set(data, forKey: Self.storageKey)
+        #if os(iOS)
+        // The Dues widget and the watch's page both show what is next.
+        WidgetCenter.shared.reloadTimelines(ofKind: "SenkuDues")
+        Task { @MainActor in PhoneSync.schedulePublish() }
+        #endif
     }
+
+    /// Keys in a fixed order. Without it the same items can encode to
+    /// different bytes each time, and the check in `init` took every load for
+    /// a change and wrote it back — which, with a write telling the watch and
+    /// the watch's summary loading the store again, never stopped.
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
 
     private static func load(from defaults: UserDefaults) -> [DueItem] {
         guard let data = defaults.data(forKey: storageKey),

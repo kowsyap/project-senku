@@ -17,40 +17,45 @@ struct WeightHistoryView: View {
 
     var body: some View {
         List {
-            ForEach(store.weighIns) { weighIn in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(weighIn.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.subheadline)
-                        if let note = weighIn.note, !note.isEmpty {
-                            Text(note)
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+            Group {
+                ForEach(store.weighIns) { weighIn in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(weighIn.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.subheadline)
+                            if let note = weighIn.note, !note.isEmpty {
+                                Text(note)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
+
+                        Spacer(minLength: 8)
+
+                        if hasPhotos(weighIn) {
+                            Image(systemName: "camera.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Has photos")
+                        }
+
+                        Text(Display.mass(weighIn.weightKG, in: unitSystem))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
                     }
-
-                    Spacer(minLength: 8)
-
-                    if hasPhotos(weighIn) {
-                        Image(systemName: "camera.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Has photos")
-                    }
-
-                    Text(Display.mass(weighIn.weightKG, in: unitSystem))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                }
-                .swipeActions {
-                    Button(role: .destructive) {
-                        deleting = weighIn
-                    } label: {
-                        Label("Delete", systemImage: "trash")
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            deleting = weighIn
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
                     }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("\(store.weighIns.count) Weigh-Ins")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

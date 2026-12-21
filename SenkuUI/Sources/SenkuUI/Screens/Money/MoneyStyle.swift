@@ -7,28 +7,36 @@ enum MoneyStyle {
     /// Eight series colours in a fixed order, with their own steps for dark
     /// mode — checked for colour-blind separation as a set, so they are used
     /// in this order and never cycled. A ninth group is "Other".
-    static let series: [Color] = [
-        dynamic(0x2A78D6, 0x3987E5),  // blue
-        dynamic(0xEB6834, 0xD95926),  // orange
-        dynamic(0x1BAF7A, 0x199E70),  // aqua
-        dynamic(0xEDA100, 0xC98500),  // yellow
-        dynamic(0xE87BA4, 0xD55181),  // magenta
-        dynamic(0x008300, 0x0CA30C),  // green
-        dynamic(0x6250D6, 0x9085E9),  // violet
-        dynamic(0xE34948, 0xE66767),  // red
+    static let seriesHex: [(light: UInt32, dark: UInt32)] = [
+        (0x2A78D6, 0x3987E5),  // blue
+        (0xEB6834, 0xD95926),  // orange
+        (0x1BAF7A, 0x199E70),  // aqua
+        (0xEDA100, 0xC98500),  // yellow
+        (0xE87BA4, 0xD55181),  // magenta
+        (0x008300, 0x0CA30C),  // green
+        (0x6250D6, 0x9085E9),  // violet
+        (0xE34948, 0xE66767),  // red
     ]
+    static let otherHex: (light: UInt32, dark: UInt32) = (0xA3A29C, 0x6C6B66)
 
-    static let other = dynamic(0xA3A29C, 0x6C6B66)
+    static let series: [Color] = seriesHex.map { dynamic($0.light, $0.dark) }
+    static let other = dynamic(otherHex.light, otherHex.dark)
 
     /// Colours for a chart's groups, in the order given; "Other" is grey.
     static func colors(for keys: [String]) -> [String: Color] {
-        var map: [String: Color] = [:]
+        hexes(for: keys).mapValues { dynamic($0.light, $0.dark) }
+    }
+
+    /// The same colours as hex, for a screen that has no `MoneyStyle` — the
+    /// watch is sent these.
+    static func hexes(for keys: [String]) -> [String: (light: UInt32, dark: UInt32)] {
+        var map: [String: (light: UInt32, dark: UInt32)] = [:]
         var slot = 0
         for key in keys {
             if key == MoneyReport.other {
-                map[key] = other
+                map[key] = otherHex
             } else {
-                map[key] = series[min(slot, series.count - 1)]
+                map[key] = seriesHex[min(slot, seriesHex.count - 1)]
                 slot += 1
             }
         }
@@ -67,6 +75,21 @@ enum MoneyStyle {
         let cents = (amount * 100).rounded()
         let whole = cents.truncatingRemainder(dividingBy: 100) == 0
         return amount.formatted(.currency(code: code).precision(.fractionLength(whole ? 0 : 2)))
+    }
+
+    /// In full, rounded to the whole unit: ₹12,345.
+    static func whole(_ amount: Double) -> String {
+        let code = Locale.current.currency?.identifier ?? "USD"
+        return amount.formatted(.currency(code: code).precision(.fractionLength(0)))
+    }
+
+    /// Short, for tight spaces: ₹950, ₹2.3K, ₹1.2L. Under a thousand is
+    /// shown whole, as it is short already.
+    static func compact(_ amount: Double) -> String {
+        let code = Locale.current.currency?.identifier ?? "USD"
+        if abs(amount) < 1000 { return whole(amount) }
+        guard #available(iOS 18.0, macOS 15.0, watchOS 11.0, *) else { return whole(amount) }
+        return amount.formatted(.currency(code: code).notation(.compactName).precision(.fractionLength(0...1)))
     }
 
     /// A share as a whole percentage, "<1" rather than a misleading 0.

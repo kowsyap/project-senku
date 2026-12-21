@@ -30,10 +30,15 @@ struct WorkoutSessionView: View {
 
     var body: some View {
         List {
-            progressSection
-            checklistSection
-            finishSection
+            Group {
+                progressSection
+                checklistSection
+                finishSection
+            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle(live.dayName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -905,76 +910,81 @@ struct WorkoutSummaryView: View {
 
     var body: some View {
         List {
-            Section {
-                LabeledContent("Sets", value: "\(session.totalSets)")
-                LabeledContent("Moved", value: Display.mass(session.volumeKG, in: unitSystem, decimals: 0))
-                if let duration = session.duration, duration > 60 {
-                    LabeledContent("Took", value: Display.clock(duration))
-                }
-            } header: {
-                Text(session.date.formatted(date: .complete, time: .omitted))
-            }
-
-            #if os(iOS)
-            if let healthDraft {
-                HealthWorkoutSection(draft: healthDraft, unitSystem: unitSystem)
-            }
-            #endif
-
-            Section {
-                // Scored on what was performed, not what was planned — a
-                // skipped pulldown is back you did not train, and a summary
-                // that said otherwise would be flattering you with intentions.
-                ForEach(session.groups) { group in
-                    let coverage = MuscleCoverage.of(performed, for: group, in: library.catalogue)
-                    HStack(spacing: 10) {
-                        GroupGlyph(group: group, size: 22)
-                        Text(group.title)
-                        Spacer()
-                        Text("\(coverage.percentage)%")
-                            .font(.headline)
-                            .monospacedDigit()
-                            .foregroundStyle(group.tint)
+            Group {
+                Section {
+                    LabeledContent("Sets", value: "\(session.totalSets)")
+                    LabeledContent("Moved", value: Display.mass(session.volumeKG, in: unitSystem, decimals: 0))
+                    if let duration = session.duration, duration > 60 {
+                        LabeledContent("Took", value: Display.clock(duration))
                     }
+                } header: {
+                    Text(session.date.formatted(date: .complete, time: .omitted))
                 }
 
-                // The same, on the body: green for what was trained, red for
-                // what the day's groups asked for and did not get.
-                let regionCoverage = BodyMapPart.coverage(of: performed)
-                let planned = Set(session.groups)
-                VStack(spacing: 8) {
-                    BodyHighlight { part in
-                        switch part.state(coverage: regionCoverage, plannedGroups: planned) {
-                        case .trained: BodyHighlight.trained
-                        case .missed: BodyHighlight.missed
-                        case nil: nil
+                #if os(iOS)
+                if let healthDraft {
+                    HealthWorkoutSection(draft: healthDraft, unitSystem: unitSystem)
+                }
+                #endif
+
+                Section {
+                    // Scored on what was performed, not what was planned — a
+                    // skipped pulldown is back you did not train, and a summary
+                    // that said otherwise would be flattering you with intentions.
+                    ForEach(session.groups) { group in
+                        let coverage = MuscleCoverage.of(performed, for: group, in: library.catalogue)
+                        HStack(spacing: 10) {
+                            GroupGlyph(group: group, size: 22)
+                            Text(group.title)
+                            Spacer()
+                            Text("\(coverage.percentage)%")
+                                .font(.headline)
+                                .monospacedDigit()
+                                .foregroundStyle(group.tint)
                         }
                     }
-                    .frame(height: 230)
 
-                    HStack(spacing: 14) {
-                        BodyHighlightKey(color: BodyHighlight.trained, label: "Trained")
-                        BodyHighlightKey(color: BodyHighlight.missed, label: "Not trained")
+                    // The same, on the body: green for what was trained, red for
+                    // what the day's groups asked for and did not get.
+                    let regionCoverage = BodyMapPart.coverage(of: performed)
+                    let planned = Set(session.groups)
+                    VStack(spacing: 8) {
+                        BodyHighlight { part in
+                            switch part.state(coverage: regionCoverage, plannedGroups: planned) {
+                            case .trained: BodyHighlight.trained
+                            case .missed: BodyHighlight.missed
+                            case nil: nil
+                            }
+                        }
+                        .frame(height: 230)
+
+                        HStack(spacing: 14) {
+                            BodyHighlightKey(color: BodyHighlight.trained, label: "Trained")
+                            BodyHighlightKey(color: BodyHighlight.missed, label: "Not trained")
+                        }
+                    }
+                    .padding(.vertical, 6)
+                } header: {
+                    Text("What you trained")
+                }
+
+                Section("Exercises") {
+                    ForEach(session.entries) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(library.name(of: entry.exerciseID))
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(Color.primary)
+                            Text(summary(for: entry))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-                .padding(.vertical, 6)
-            } header: {
-                Text("What you trained")
             }
-
-            Section("Exercises") {
-                ForEach(session.entries) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(library.name(of: entry.exerciseID))
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(Color.primary)
-                        Text(summary(for: entry))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle(session.dayName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

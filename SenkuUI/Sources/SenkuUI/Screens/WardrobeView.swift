@@ -61,7 +61,7 @@ private struct GarmentReaderPage: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(.background)
+        .pageBackground()
         .fullScreenCover(isPresented: $isShowingCamera) {
             CameraPicker { taken, turned in
                 isShowingCamera = false
@@ -82,7 +82,7 @@ private struct GarmentReaderPage: View {
         VStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: Senku.Metrics.cardCorner, style: .continuous)
-                    .fill(Color.secondary.opacity(0.10))
+                    .fill(Senku.Surface.card)
                 if let image {
                     Image(decorative: image, scale: 1, orientation: Image.Orientation(orientation))
                         .resizable()
@@ -228,7 +228,7 @@ private struct GarmentReaderPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: Senku.Metrics.cardCorner, style: .continuous)
-                .fill(Color.secondary.opacity(0.10))
+                .fill(Senku.Surface.card)
         )
     }
 

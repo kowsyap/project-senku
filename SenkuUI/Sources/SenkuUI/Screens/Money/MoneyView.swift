@@ -13,13 +13,17 @@ struct MoneyView: View {
 
     @State private var period: MoneyPeriod
     @State private var isChoosingCustom = false
+    @State private var isSettingLimits = false
     @State private var customFrom = YearMonth.current().adding(-5)
     @State private var customTo = YearMonth.current()
     @State private var focus: String?
+    /// 0 to 1: the charts sweep and grow in from nothing each time the
+    /// screen opens or the period changes.
+    @State private var grown: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listMonth = YearMonth.current()
     @State private var page: Page = .dashboard
     /// Which page of rows each table is on; see `pageSize`.
-    @State private var monthsPage = 0
     @State private var inOutPage = 0
 
     enum Page: Hashable { case dashboard, list }
@@ -64,10 +68,6 @@ struct MoneyView: View {
         MoneyReport(store.entries, range: range, grouping: store.grouping)
     }
 
-    private var previous: MoneyReport {
-        MoneyReport(store.entries, range: MoneyPeriod.previous(to: range), grouping: store.grouping, only: focus)
-    }
-
     init(store: MoneyStore, counterpart: MoneyStore?, period: MoneyPeriod? = nil) {
         self.store = store
         self.counterpart = counterpart
@@ -78,7 +78,7 @@ struct MoneyView: View {
         ScrollView {
             content
         }
-        .background(.background)
+        .pageBackground()
         .toolbar {
             #if os(iOS)
             ToolbarItem(placement: .primaryAction) {
@@ -88,9 +88,16 @@ struct MoneyView: View {
                 .disabled(store.entries.isEmpty)
             }
             #endif
+            if kind == .expenses {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { isSettingLimits = true } label: {
+                        StackedActionLabel("Limits") { LimitsIcon() }
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { editing = Editing(entry: nil) } label: {
-                    StackedActionLabel("Add", symbol: "plus")
+                    StackedActionLabel("Log", symbol: "plus")
                 }
             }
         }
@@ -100,6 +107,9 @@ struct MoneyView: View {
             }
         }
         .sheet(isPresented: $isChoosingCustom) { customSheet }
+        .sheet(isPresented: $isSettingLimits) {
+            LimitsEditor(store: store) { isSettingLimits = false }
+        }
         #if os(iOS)
         .sheet(item: $exported) { ShareSheet(urls: $0.urls) }
         #endif
@@ -138,6 +148,11 @@ struct MoneyView: View {
 
     @ViewBuilder
     private var dashboard: some View {
+        // This month, whatever stretch the charts below show.
+        if kind == .expenses, !store.limits.isEmpty {
+            LimitsCard(statuses: store.limitStatuses(), grown: grown)
+        }
+
         periodPicker
 
         if let focus {
@@ -152,13 +167,15 @@ struct MoneyView: View {
         }
 
         figures
+            .onAppear(perform: grow)
+            .onChange(of: range) { grow() }
+            .onChange(of: focus) { grow() }
 
         if whole.total > 0 {
             if focus == nil { donutCard }
             if report.monthCount > 1 { monthlyCard }
             if kind == .expenses { namesCard }
             if focus == nil { groupTable }
-            if report.monthCount > 1 { monthTable }
         }
 
         if let counterpart, !counterpart.entries.isEmpty,
@@ -230,41 +247,53 @@ struct MoneyView: View {
     }
 
     private var figures: some View {
-        let change = report.change(from: previous)
-        return HStack(spacing: 10) {
-            tile(
-                "Monthly average",
-                MoneyStyle.money(report.monthlyAverage),
-                change.map { "\(MoneyStyle.percent($0)) on the period before" } ?? "Over \(report.monthCount) months"
-            )
+        HStack(spacing: 10) {
+            tile("Monthly average", counting: report.monthlyAverage)
             if let highest = report.highestMonth, report.monthCount > 1 {
-                tile("Highest month", MoneyStyle.money(highest.total), MoneyStyle.title(highest.month, long: true))
+                tile("Highest month", counting: highest.total, MoneyStyle.title(highest.month, long: true))
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func tile(_ label: String, _ value: String, _ detail: String) -> some View {
+    private func tile(_ label: String, _ value: String, _ detail: String? = nil) -> some View {
+        tile(label, Text(value), detail)
+    }
+
+    /// A tile whose amount counts up from nothing as the charts grow in.
+    private func tile(_ label: String, counting amount: Double, _ detail: String? = nil) -> some View {
+        tile(label, CountingMoney(value: amount * grown).font((detail == nil ? Font.largeTitle : .title).weight(.bold)), detail)
+    }
+
+    private func tile(_ label: String, _ value: some View, _ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
                 .foregroundStyle(.secondary)
-            Text(value)
+            // With no line beneath, the amount takes the room that line
+            // leaves, centred in it, so the tile isn't half empty.
+            if detail == nil { Spacer(minLength: 0) }
+            value
                 .font(.title3.weight(.bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            if detail == nil { Spacer(minLength: 0) }
+            if let detail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // As tall as the tile beside it, whichever has a detail line.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: Senku.Metrics.cardCorner, style: .continuous)
-                .fill(Color.secondary.opacity(0.10))
+                .fill(Senku.Surface.card)
         )
     }
 
@@ -278,59 +307,152 @@ struct MoneyView: View {
         let groups = whole.topGroups(7)
         let colors = palette
         return Card(kind.groupTitle) {
-            Chart(groups) { group in
+            // The donut on the left, what its colours are on the right.
+            HStack(alignment: .center, spacing: 14) {
+                // Tilted back like a dish on a table, standing on darker copies
+                // of itself for its side, and sweeping round from the top.
+                ZStack {
+                    ForEach((1...6).reversed(), id: \.self) { layer in
+                        donut(groups, colors: colors)
+                            .brightness(-0.28 - 0.02 * Double(layer))
+                            .offset(y: CGFloat(layer) * 1.6)
+                    }
+                    // The face's top is see-through like the bars'; over the
+                    // card's colour rather than the dark side, so it is as
+                    // bright as they are.
+                    donut(groups, colors: colors, fill: AnyShapeStyle(.background))
+                    donut(groups, colors: colors, fill: AnyShapeStyle(Senku.Surface.card))
+                    donut(groups, colors: colors, isFace: true)
+                }
+                // Swept round from the top by a mask, not by animating the
+                // chart's numbers: Charts can stop the app when its values
+                // pass through nothing mid-animation.
+                .mask {
+                    Circle()
+                        .trim(from: 0, to: min(1, max(0, grown)))
+                        .stroke(lineWidth: 220)
+                        .rotationEffect(.degrees(-90))
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 10)
+                .rotation3DEffect(.degrees(28), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
+                .frame(width: 150, height: 150)
+                .overlay {
+                    VStack(spacing: 0) {
+                        CountingMoney(value: whole.total * grown)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(maxWidth: 88)
+                        Text(kind.totalLabel.lowercased())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(groups.map { "\($0.key) \(Int(($0.share * 100).rounded())) percent" }.joined(separator: ", "))
+
+                VStack(spacing: 4) {
+                    ForEach(groups) { group in
+                        Button {
+                            if group.key != MoneyReport.other { focus = group.key }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(colors[group.key] ?? MoneyStyle.other)
+                                    .frame(width: 7, height: 7)
+                                Text(group.key)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 4)
+                                Text("\(MoneyStyle.share(group.share))%")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                                Text(MoneyStyle.compact(group.total))
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
+                                    .frame(minWidth: 42, alignment: .trailing)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(group.key == MoneyReport.other)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    /// One copy of the donut; the face gets a sheen down each slice.
+    /// `fill`, when given, paints every slice the same: the backing that
+    /// keeps the see-through top of the face off the dark side beneath.
+    private func donut(_ groups: [MoneyReport.Group], colors: [String: Color], isFace: Bool = false, fill: AnyShapeStyle? = nil) -> some View {
+        Chart {
+            ForEach(groups) { group in
+                let colour = colors[group.key] ?? MoneyStyle.other
                 SectorMark(
                     angle: .value("Total", group.total),
                     innerRadius: .ratio(0.62),
                     angularInset: 1.5
                 )
-                .cornerRadius(3)
-                .foregroundStyle(colors[group.key] ?? MoneyStyle.other)
-            }
-            .chartLegend(.hidden)
-            .frame(height: 200)
-            .overlay {
-                VStack(spacing: 0) {
-                    Text(MoneyStyle.money(whole.total))
-                        .font(.headline)
-                        .monospacedDigit()
-                    Text(kind.totalLabel.lowercased())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(groups.map { "\($0.key) \(Int(($0.share * 100).rounded())) percent" }.joined(separator: ", "))
-
-            VStack(spacing: 8) {
-                ForEach(groups) { group in
-                    Button {
-                        if group.key != MoneyReport.other { focus = group.key }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(colors[group.key] ?? MoneyStyle.other)
-                                .frame(width: 10, height: 10)
-                            Text(group.key)
-                                .font(.subheadline)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("\(MoneyStyle.share(group.share))%")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                            Text(MoneyStyle.money(group.total))
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                                .frame(minWidth: 80, alignment: .trailing)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(group.key == MoneyReport.other)
-                }
+                .cornerRadius(4)
+                .foregroundStyle(
+                    fill ?? (isFace
+                        ? AnyShapeStyle(LinearGradient(colors: [colour.opacity(0.75), colour], startPoint: .top, endPoint: .bottom))
+                        : AnyShapeStyle(colour))
+                )
             }
         }
+        .chartLegend(.hidden)
+        // Swept by the card's mask, never animated inside (see the bars).
+        .transaction { $0.animation = nil }
+    }
+
+    /// Sweeps and grows the charts in from nothing.
+    private func grow() {
+        guard !reduceMotion else { grown = 1; return }
+        grown = 0
+        withAnimation(.spring(duration: 1.1, bounce: 0.15).delay(0.1)) { grown = 1 }
+    }
+
+    /// A chart's key beside it, small: a dot and a name, tapping one to see
+    /// only it.
+    private func legendList(_ groups: [MoneyReport.Group], colors: [String: Color]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(groups) { group in
+                Button {
+                    if group.key != MoneyReport.other { focus = group.key }
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(colors[group.key] ?? MoneyStyle.other)
+                            .frame(width: 7, height: 7)
+                        Text(group.key)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .foregroundStyle(.primary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(group.key == MoneyReport.other)
+            }
+        }
+    }
+
+    /// Bars grow up from the axis by uncovering the plot from the bottom,
+    /// leaving the chart's own numbers alone (see the donut's mask).
+    private static func rising(_ grown: Double) -> some View {
+        Rectangle().scaleEffect(x: 1, y: min(1, max(0, grown)), anchor: .bottom)
+    }
+
+    /// A bar's fill: lit from above, deepening toward the axis.
+    private static func barFill(_ colour: Color) -> LinearGradient {
+        LinearGradient(colors: [colour.opacity(0.7), colour], startPoint: .top, endPoint: .bottom)
     }
 
     @State private var selectedDate: Date?
@@ -341,67 +463,80 @@ struct MoneyView: View {
         let points = report.monthly
         let average = report.monthlyAverage
         let split = focus == nil && whole.groups.count > 1
-        let stacked = whole.stacked(5)
-        let keys = whole.topGroups(5).map(\.key)
+        // At most six in the key: five and Other when there are more.
+        let named = whole.groups.count > 6 ? 5 : 6
+        let stacked = whole.stacked(named)
+        let legend = whole.topGroups(named)
+        let keys = legend.map(\.key)
         let colors = palette
         let barColor = focus.flatMap { colors[$0] } ?? MoneyStyle.series[0]
         let selected = selectedDate.map { YearMonth($0) }
-        let selectedTotal = selected.flatMap { month in points.first { $0.month == month }?.total }
-        return Card("Month by month") {
-            Chart {
-                if split {
-                    ForEach(stacked, id: \.self) { point in
-                        BarMark(
-                            x: .value("Month", point.month.firstDay(), unit: .month),
-                            y: .value("Total", point.total),
-                            width: .ratio(0.7)
-                        )
-                        .foregroundStyle(by: .value(kind.groupLabel, point.key))
-                        .opacity(selected == nil || selected == point.month ? 1 : 0.4)
+        let selectedPoint = selected.flatMap { month in points.first { $0.month == month } }
+        return Card("Months") {
+            HStack(alignment: .center, spacing: 14) {
+                Chart {
+                    if split {
+                        ForEach(stacked, id: \.self) { point in
+                            BarMark(
+                                x: .value("Month", point.month.firstDay(), unit: .month),
+                                y: .value("Total", point.total),
+                                width: .ratio(0.7)
+                            )
+                            .foregroundStyle(by: .value(kind.groupLabel, point.key))
+                            .opacity(selected == nil || selected == point.month ? 1 : 0.4)
+                        }
+                    } else {
+                        ForEach(points, id: \.month) { point in
+                            BarMark(
+                                x: .value("Month", point.month.firstDay(), unit: .month),
+                                y: .value("Total", point.total),
+                                width: .ratio(0.7)
+                            )
+                            .cornerRadius(5)
+                            .foregroundStyle(Self.barFill(barColor))
+                            .opacity(selected == nil || selected == point.month ? 1 : 0.4)
+                        }
                     }
-                } else {
-                    ForEach(points, id: \.month) { point in
-                        BarMark(
-                            x: .value("Month", point.month.firstDay(), unit: .month),
-                            y: .value("Total", point.total),
-                            width: .ratio(0.7)
-                        )
-                        .cornerRadius(4)
-                        .foregroundStyle(barColor.opacity(selected == nil || selected == point.month ? 1 : 0.4))
+                    RuleMark(y: .value("Average", average))
+                        .foregroundStyle(.secondary)
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
+                .chartForegroundStyleScale(domain: keys, range: keys.map { colors[$0] ?? MoneyStyle.other })
+                .chartLegend(.hidden)
+                // Every month in the period, so a gap reads as a gap.
+                .chartXScale(domain: report.range.lowerBound.firstDay()...report.range.upperBound.adding(1).firstDay())
+                .chartXSelection(value: $selectedDate)
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .month, count: max(1, points.count / 6))) { _ in
+                        AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
                     }
                 }
-                RuleMark(y: .value("Average", average))
-                    .foregroundStyle(.secondary)
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    .annotation(position: .top, alignment: .leading, spacing: 2) {
-                        Text("Average")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-            }
-            .chartForegroundStyleScale(domain: keys, range: keys.map { colors[$0] ?? MoneyStyle.other })
-            .chartLegend(split ? .visible : .hidden)
-            .chartLegend(position: .bottom, alignment: .leading, spacing: 10)
-            // Every month in the period, so a gap reads as a gap.
-            .chartXScale(domain: report.range.lowerBound.firstDay()...report.range.upperBound.adding(1).firstDay())
-            .chartXSelection(value: $selectedDate)
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .month, count: max(1, points.count / 6))) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
-                }
-            }
-            .chartYAxis {
-                AxisMarks { value in
-                    AxisGridLine().foregroundStyle(.secondary.opacity(0.2))
-                    AxisValueLabel {
-                        if let amount = value.as(Double.self) { Text(Self.short(amount)) }
+                .chartYAxis {
+                    AxisMarks { value in
+                        AxisGridLine().foregroundStyle(.secondary.opacity(0.2))
+                        AxisValueLabel {
+                            if let amount = value.as(Double.self) { Text(Self.short(amount)) }
+                        }
                     }
                 }
-            }
-            .frame(height: split ? 240 : 200)
+                .chartYScale(domain: 0...max(points.map(\.total).max() ?? 0, 1))
+                // Never animated inside: Charts stops the app when a change
+                // lands mid-animation, as tapping periods quickly did. The
+                // bars rise by the mask instead, outside it.
+                .transaction { $0.animation = nil }
+                .mask(Self.rising(grown))
+                .shadow(color: .black.opacity(0.12), radius: 4, x: 2, y: 4)
+                // The donut's height, so the two cards stand alike.
+                .frame(height: 150)
 
-            if let selected, let selectedTotal {
-                Text("\(MoneyStyle.title(selected, long: true)): \(MoneyStyle.money(selectedTotal))")
+                if split {
+                    legendList(legend, colors: colors)
+                        .frame(maxWidth: 130)
+                }
+            }
+
+            if let selectedPoint {
+                Text("\(MoneyStyle.title(selectedPoint.month, long: true)): \(MoneyStyle.whole(selectedPoint.total)) · \(selectedPoint.count) \(selectedPoint.count == 1 ? "entry" : "entries")")
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
             }
@@ -409,18 +544,21 @@ struct MoneyView: View {
     }
 
     private var namesCard: some View {
-        Card("Top names") {
-            ForEach(report.names.prefix(6)) { name in
-                HStack {
-                    Text(name.key)
-                        .font(.subheadline)
-                    Text("× \(name.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(MoneyStyle.money(name.total))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
+        Card("Top Spends") {
+            VStack(spacing: 4) {
+                ForEach(report.names.prefix(5)) { name in
+                    HStack(spacing: 6) {
+                        Text(name.key)
+                            .font(.caption)
+                            .lineLimit(1)
+                        Text("× \(name.count)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Text(MoneyStyle.whole(name.total))
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                    }
                 }
             }
         }
@@ -429,15 +567,13 @@ struct MoneyView: View {
     // MARK: Tables
 
     private var groupTable: some View {
-        let before = MoneyReport(store.entries, range: MoneyPeriod.previous(to: range), grouping: store.grouping)
-        return Card(kind == .expenses ? "Categories" : "Sources") {
+        FoldingCard(kind == .expenses ? "Categories" : "Sources") {
             Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
                     Text(kind.groupLabel).frame(maxWidth: .infinity, alignment: .leading).gridColumnAlignment(.leading)
                     Text("Total")
                     Text("%")
                     Text("Per month")
-                    Text("Change")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -445,18 +581,15 @@ struct MoneyView: View {
                 Divider().gridCellUnsizedAxes(.horizontal)
 
                 ForEach(whole.groups) { group in
-                    let was = before.groups.first { $0.key == group.key }?.total ?? 0
                     GridRow {
                         Button { focus = group.key } label: {
                             Text(group.key).lineLimit(1)
                         }
                         .buttonStyle(.plain)
                         .gridColumnAlignment(.leading)
-                        Text(MoneyStyle.money(group.total))
+                        Text(MoneyStyle.compact(group.total))
                         Text(MoneyStyle.share(group.share))
-                        Text(MoneyStyle.money(whole.monthlyTotal(of: group.key)))
-                        Text(was > 0 ? MoneyStyle.percent((group.total - was) / was) : "—")
-                            .foregroundStyle(.secondary)
+                        Text(MoneyStyle.whole(whole.monthlyTotal(of: group.key)))
                     }
                     .font(.footnote)
                     .monospacedDigit()
@@ -464,46 +597,6 @@ struct MoneyView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var monthTable: some View {
-        let all = Array(report.monthly.reversed().filter { $0.count > 0 })
-        let rows = Self.slice(all, page: monthsPage)
-        return Card("Months") {
-            Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 8) {
-                GridRow {
-                    Text("Month").frame(maxWidth: .infinity, alignment: .leading).gridColumnAlignment(.leading)
-                    Text("Total")
-                    Text("Entries")
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-                Divider().gridCellUnsizedAxes(.horizontal)
-
-                ForEach(rows, id: \.month) { row in
-                    GridRow {
-                        Button {
-                            listMonth = row.month
-                            page = .list
-                        } label: {
-                            Text(MoneyStyle.title(row.month))
-                        }
-                        .buttonStyle(.plain)
-                        .gridColumnAlignment(.leading)
-                        Text(MoneyStyle.money(row.total))
-                        Text("\(row.count)")
-                    }
-                    .font(.footnote)
-                    .monospacedDigit()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            pager(count: all.count, page: $monthsPage)
-        }
-        .onChange(of: period) { monthsPage = 0 }
-        .onChange(of: focus) { monthsPage = 0 }
     }
 
     // MARK: Paging
@@ -573,7 +666,7 @@ struct MoneyView: View {
         let totalIn = rows.reduce(0) { $0 + $1.income }, totalOut = rows.reduce(0) { $0 + $1.spent }
         let listed = Array(rows.reversed().filter { $0.income > 0 || $0.spent > 0 })
 
-        return Card("Money in and out") {
+        return FoldingCard("Money in and out") {
             HStack(spacing: 16) {
                 legend("Income", inColor, totalIn)
                 legend("Spent", outColor, totalOut)
@@ -584,17 +677,23 @@ struct MoneyView: View {
                 Chart {
                     ForEach(rows, id: \.month) { row in
                         BarMark(x: .value("Month", row.month.firstDay(), unit: .month), y: .value("Amount", row.income))
-                            .foregroundStyle(by: .value("Kind", "Income"))
+                            .foregroundStyle(Self.barFill(inColor))
                             .position(by: .value("Kind", "Income"))
-                            .cornerRadius(3)
+                            .cornerRadius(4)
                         BarMark(x: .value("Month", row.month.firstDay(), unit: .month), y: .value("Amount", row.spent))
-                            .foregroundStyle(by: .value("Kind", "Spent"))
+                            .foregroundStyle(Self.barFill(outColor))
                             .position(by: .value("Kind", "Spent"))
-                            .cornerRadius(3)
+                            .cornerRadius(4)
                     }
                 }
-                .chartForegroundStyleScale(["Income": inColor, "Spent": outColor])
                 .chartLegend(.hidden)
+                .chartYScale(domain: 0...max(rows.map { max($0.income, $0.spent) }.max() ?? 0, 1))
+                // Never animated inside: Charts stops the app when a change
+                // lands mid-animation, as tapping periods quickly did. The
+                // bars rise by the mask instead, outside it.
+                .transaction { $0.animation = nil }
+                .mask(Self.rising(grown))
+                .shadow(color: .black.opacity(0.12), radius: 4, x: 2, y: 4)
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .month, count: max(1, rows.count / 6))) { _ in
                         AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
@@ -617,7 +716,6 @@ struct MoneyView: View {
                     Text("In")
                     Text("Out")
                     Text("Saved")
-                    Text("%")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -628,12 +726,11 @@ struct MoneyView: View {
                     let saved = row.income - row.spent
                     GridRow {
                         Text(MoneyStyle.title(row.month)).gridColumnAlignment(.leading)
-                        Text(MoneyStyle.money(row.income))
-                        Text(MoneyStyle.money(row.spent))
-                        Text(MoneyStyle.money(saved))
+                        Text(MoneyStyle.compact(row.income))
+                        Text(MoneyStyle.compact(row.spent))
+                        Text(MoneyStyle.compact(saved))
                             .fontWeight(.semibold)
-                        Text(row.income > 0 ? "\(Int((saved / row.income * 100).rounded()))" : "—")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(saved < 0 ? Senku.Palette.warning : Color.primary)
                     }
                     .font(.footnote)
                     .monospacedDigit()
@@ -656,9 +753,10 @@ struct MoneyView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text(MoneyStyle.money(amount))
+            Text(MoneyStyle.whole(amount))
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
+                .foregroundStyle(amount < 0 ? Senku.Palette.warning : Color.primary)
         }
     }
 
@@ -741,7 +839,7 @@ struct MoneyView: View {
                 }
                 .background(
                     RoundedRectangle(cornerRadius: Senku.Metrics.cardCorner, style: .continuous)
-                        .fill(Color.secondary.opacity(0.10))
+                        .fill(Senku.Surface.card)
                 )
             }
         }
@@ -814,5 +912,72 @@ struct MoneyView: View {
         amount >= 1000 ? "\((amount / 1000).formatted(.number.precision(.fractionLength(0...1))))k" : "\(Int(amount))"
     }
 }
-#endif
+/// An amount that counts to its value rather than jumping, whenever it
+/// changes inside an animation. Eased, not sprung, so it never runs past
+/// the real figure and back.
+private struct CountingMoney: View {
+    let value: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var body: some View {
+        // Its own pace only when the amount changes: anything else moving
+        // it, like a card folding above, keeps that animation's pace.
+        Counter(value: value)
+            .animation(reduceMotion ? nil : .easeOut(duration: 1.0).delay(0.1), value: value)
+    }
+
+    private struct Counter: View, @preconcurrency Animatable {
+        var value: Double
+
+        var animatableData: Double {
+            get { value }
+            set { value = newValue }
+        }
+
+        var body: some View {
+            Text(MoneyStyle.whole(value))
+                .monospacedDigit()
+        }
+    }
+}
+
+/// A card whose content folds away under its title. Open to begin with.
+struct FoldingCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    @State private var isOpen = true
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        Card {
+            Button {
+                withAnimation(.snappy) { isOpen.toggle() }
+            } label: {
+                HStack {
+                    Text(title)
+                        .font(.footnote.weight(.semibold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isOpen ? 0 : -90))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(isOpen ? "Open" : "Closed")
+
+            if isOpen {
+                content
+            }
+        }
+    }
+}
+#endif

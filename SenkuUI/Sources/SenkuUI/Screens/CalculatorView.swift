@@ -75,7 +75,7 @@ public struct CalculatorView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .dismissableKeyboard()
         .toolbar { actionItem }
         .alert(saveTitle, isPresented: $isConfirmingSave) {

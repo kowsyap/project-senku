@@ -45,7 +45,7 @@ public struct WaterView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .senkuBottomBarInset()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

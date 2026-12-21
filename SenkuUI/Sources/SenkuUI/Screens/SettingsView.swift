@@ -37,62 +37,67 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                NavigationLink {
-                    TabBarEditor(layout: layout)
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "slider.horizontal.3")
-                            .foregroundStyle(RootView.Tab.more.tint)
-                            .frame(width: 26)
-                        Text("Navbar")
+            Group {
+                Section {
+                    NavigationLink {
+                        TabBarEditor(layout: layout)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(RootView.Tab.more.tint)
+                                .frame(width: 26)
+                            Text("Navbar")
+                        }
+                    }
+                }
+
+                Section {
+                    Picker(selection: Binding(
+                        get: { dayBoundary },
+                        set: { if $0 != dayBoundary { pendingBoundary = $0 } }
+                    )) {
+                        ForEach(DayBoundary.choices, id: \.self) { hour in
+                            Text(DayBoundary.title(hour)).tag(hour)
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "moon.stars")
+                                .foregroundStyle(RootView.Tab.more.tint)
+                                .frame(width: 26)
+                            Text("Day starts at")
+                        }
+                    }
+                } footer: {
+                    Text(dayBoundary == 0
+                        ? "Logs after midnight count towards the new day."
+                        : "Logs before \(DayBoundary.title(dayBoundary)) count towards the previous day.")
+                }
+
+                #if os(iOS)
+                healthSection
+                #endif
+
+                screensSection
+
+                ExtrasSection(extras: .shared, layout: layout, data: ExtraData(dues: dues, anime: anime, expenses: expenses, income: income))
+
+                Section {
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "info.circle")
+                                .foregroundStyle(RootView.Tab.more.tint)
+                                .frame(width: 26)
+                            Text("About")
+                        }
                     }
                 }
             }
-
-            Section {
-                Picker(selection: Binding(
-                    get: { dayBoundary },
-                    set: { if $0 != dayBoundary { pendingBoundary = $0 } }
-                )) {
-                    ForEach(DayBoundary.choices, id: \.self) { hour in
-                        Text(DayBoundary.title(hour)).tag(hour)
-                    }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "moon.stars")
-                            .foregroundStyle(RootView.Tab.more.tint)
-                            .frame(width: 26)
-                        Text("Day starts at")
-                    }
-                }
-            } footer: {
-                Text(dayBoundary == 0
-                    ? "Logs after midnight count towards the new day."
-                    : "Logs before \(DayBoundary.title(dayBoundary)) count towards the previous day.")
-            }
-
-            #if os(iOS)
-            healthSection
-            #endif
-
-            screensSection
-
-            ExtrasSection(extras: .shared, layout: layout, data: ExtraData(dues: dues, anime: anime, expenses: expenses, income: income))
-
-            Section {
-                NavigationLink {
-                    AboutView()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "info.circle")
-                            .foregroundStyle(RootView.Tab.more.tint)
-                            .frame(width: 26)
-                        Text("About")
-                    }
-                }
-            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .sheet(isPresented: Binding(get: { plates != nil }, set: { if !$0 { plates = nil } })) {
             if let plates {
                 PlateRackEditor(plates: plates, unitSystem: plates.unit) { self.plates = nil }

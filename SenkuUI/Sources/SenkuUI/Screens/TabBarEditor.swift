@@ -20,34 +20,39 @@ struct TabBarEditor: View {
 
     var body: some View {
         List {
-            Section {
-                ForEach(layout.chosen) { tab in
-                    row(tab, isInBar: true)
+            Group {
+                Section {
+                    ForEach(layout.chosen) { tab in
+                        row(tab, isInBar: true)
+                    }
+                    .onMove { offsets, destination in
+                        layout.moveInBar(from: offsets, to: destination)
+                    }
+                } header: {
+                    Text("In the bar")
                 }
-                .onMove { offsets, destination in
-                    layout.moveInBar(from: offsets, to: destination)
-                }
-            } header: {
-                Text("In the bar")
-            }
 
-            Section {
-                ForEach(layout.others) { tab in
-                    row(tab, isInBar: false)
+                Section {
+                    ForEach(layout.others) { tab in
+                        row(tab, isInBar: false)
+                    }
+                    .onMove { offsets, destination in
+                        layout.moveInMore(from: offsets, to: destination)
+                    }
+                } header: {
+                    Text("Under More")
                 }
-                .onMove { offsets, destination in
-                    layout.moveInMore(from: offsets, to: destination)
-                }
-            } header: {
-                Text("Under More")
-            }
 
-            Section {
-                Button("Reset to default") { layout.reset() }
-            } footer: {
-                Text("Up to \(layout.slots) in the navbar on this screen. Drag to arrange.")
+                Section {
+                    Button("Reset to default") { layout.reset() }
+                } footer: {
+                    Text("Up to \(layout.slots) in the navbar on this screen. Drag to arrange.")
+                }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("Navbar")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

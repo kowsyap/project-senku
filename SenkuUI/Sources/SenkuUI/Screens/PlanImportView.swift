@@ -71,17 +71,22 @@ struct PlanImportView: View {
 
     var body: some View {
         List {
-            Section {
-                Button {
-                    isPicking = true
-                } label: {
-                    Label("Import plan (.json)", systemImage: "square.and.arrow.down")
-                        .font(.headline)
+            Group {
+                Section {
+                    Button {
+                        isPicking = true
+                    } label: {
+                        Label("Import plan (.json)", systemImage: "square.and.arrow.down")
+                            .font(.headline)
+                    }
                 }
-            }
 
-            converterCard
+                converterCard
+            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         // Clear of the floating tab bar, like every other page under it.
         .senkuBottomBarInset()
         .navigationTitle("Plan Builder")
@@ -361,76 +366,81 @@ struct PlanImportPreviewSheet: View {
 
     var body: some View {
         List {
-            Section {
-                HStack(spacing: 0) {
-                    figure("\(plan.days.count)", label: plan.days.count == 1 ? "day" : "days")
-                    Divider().frame(height: 34)
-                    figure(plan.target.text, label: "target")
-                    Divider().frame(height: 34)
-                    figure("\(Set(plan.days.flatMap(\.exerciseIDs)).count)", label: "exercises")
-                }
-                .padding(.vertical, 4)
-            }
-
-            if !preview.problems.isEmpty {
+            Group {
                 Section {
-                    ForEach(preview.problems, id: \.self) { problem in
-                        Label(problem, systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Senku.Palette.caution)
+                    HStack(spacing: 0) {
+                        figure("\(plan.days.count)", label: plan.days.count == 1 ? "day" : "days")
+                        Divider().frame(height: 34)
+                        figure(plan.target.text, label: "target")
+                        Divider().frame(height: 34)
+                        figure("\(Set(plan.days.flatMap(\.exerciseIDs)).count)", label: "exercises")
                     }
-                } header: {
-                    Text("Will be skipped")
-                } footer: {
-                    Text("Ask the AI that made the file to fix these, or import anyway and add them yourself.")
+                    .padding(.vertical, 4)
                 }
-            }
 
-            ForEach(plan.days) { day in
-                Section {
-                    dayHeader(day)
-                    ForEach(day.exerciseIDs, id: \.self) { id in
-                        exerciseRow(id, on: day)
+                if !preview.problems.isEmpty {
+                    Section {
+                        ForEach(preview.problems, id: \.self) { problem in
+                            Label(problem, systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(Senku.Palette.caution)
+                        }
+                    } header: {
+                        Text("Will be skipped")
+                    } footer: {
+                        Text("Ask the AI that made the file to fix these, or import anyway and add them yourself.")
                     }
                 }
-            }
 
-            if !plan.untrainedGroups.isEmpty {
-                Section {
-                    HStack(spacing: 6) {
-                        ForEach(plan.untrainedGroups) { GroupGlyph(group: $0, size: 22) }
+                ForEach(plan.days) { day in
+                    Section {
+                        dayHeader(day)
+                        ForEach(day.exerciseIDs, id: \.self) { id in
+                            exerciseRow(id, on: day)
+                        }
                     }
-                } header: {
-                    Text("Not in this week")
                 }
-            }
 
-            if !preview.newExercises.isEmpty {
-                Section {
-                    ForEach(preview.newExercises, id: \.self) { Text($0) }
-                } header: {
-                    Text("New exercises")
-                } footer: {
-                    Text("Not in Senku’s list, so they are added as your own.")
+                if !plan.untrainedGroups.isEmpty {
+                    Section {
+                        HStack(spacing: 6) {
+                            ForEach(plan.untrainedGroups) { GroupGlyph(group: $0, size: 22) }
+                        }
+                    } header: {
+                        Text("Not in this week")
+                    }
                 }
-            }
 
-            if preview.madeWithOtherCatalogue {
-                Section {
-                    Text("Made with an older exercise list. A skipped name may have changed since.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if !preview.newExercises.isEmpty {
+                    Section {
+                        ForEach(preview.newExercises, id: \.self) { Text($0) }
+                    } header: {
+                        Text("New exercises")
+                    } footer: {
+                        Text("Not in Senku’s list, so they are added as your own.")
+                    }
                 }
-            }
 
-            if !preview.ignoredSections.isEmpty {
-                Section {
-                    Text("This file also has \(preview.ignoredSections.joined(separator: ", ")). Only the plan is imported here.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if preview.madeWithOtherCatalogue {
+                    Section {
+                        Text("Made with an older exercise list. A skipped name may have changed since.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if !preview.ignoredSections.isEmpty {
+                    Section {
+                        Text("This file also has \(preview.ignoredSections.joined(separator: ", ")). Only the plan is imported here.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("Preview")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

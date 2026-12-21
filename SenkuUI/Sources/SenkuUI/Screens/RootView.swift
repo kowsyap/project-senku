@@ -333,8 +333,13 @@ public struct RootView: View {
             // where it can be added back.
             case "expenses": show(extras.isAvailable(.expenses) ? .expenses : .more)
             case "income": show(extras.isAvailable(.income) ? .income : .more)
+            case "dues": show(extras.isAvailable(.dueDates) ? .dueDates : .more)
             default: break
             }
+        }
+        // A spend logged by Siri while the app is open, in this same process.
+        .onReceive(NotificationCenter.default.publisher(for: MoneyStore.changedOutside).receive(on: RunLoop.main)) { _ in
+            expenses.reload()
         }
         .onReceive(NotificationCenter.default.publisher(for: ReminderRoute.didTap).receive(on: RunLoop.main), perform: follow)
         // A notification tapped while the app was closed is answered before
@@ -436,6 +441,8 @@ public struct RootView: View {
                 water.reload()
                 intake.reload()
                 weightLog.reload()
+                // Siri logs spends from outside this screen too.
+                expenses.reload()
                 restoreWaterReminders()
                 // Rebuilt on every return, because what is due moves with the
                 // calendar: yesterday's "due tomorrow" is today's "due today",
@@ -1400,24 +1407,46 @@ public struct RootView: View {
     private var morePage: some View {
         NavigationStack {
             List {
-                Section {
-                    // In the order set in the navbar editor, not the canonical
-                    // one — the list is arrangeable for the same reason the bar
-                    // is.
-                    ForEach(layout.others.filter { !barTabs.contains($0) }) { tab in
+                Group {
+                    Section {
+                        // In the order set in the navbar editor, not the canonical
+                        // one — the list is arrangeable for the same reason the bar
+                        // is.
+                        ForEach(layout.others.filter { !barTabs.contains($0) }) { tab in
+                            Button {
+                                moreDestination = tab
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: tab.symbol)
+                                        .foregroundStyle(tab.tint)
+                                        .frame(width: 26)
+
+                                    Text(tab.title)
+                                        .foregroundStyle(Color.primary)
+
+                                    Spacer()
+
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Section {
                         Button {
-                            moreDestination = tab
+                            isShowingSettings = true
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: tab.symbol)
-                                    .foregroundStyle(tab.tint)
+                                Image(systemName: "gearshape")
+                                    .foregroundStyle(Tab.more.tint)
                                     .frame(width: 26)
-
-                                Text(tab.title)
+                                Text("Settings")
                                     .foregroundStyle(Color.primary)
-
                                 Spacer()
-
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
@@ -1427,27 +1456,10 @@ public struct RootView: View {
                         .buttonStyle(.plain)
                     }
                 }
-
-                Section {
-                    Button {
-                        isShowingSettings = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "gearshape")
-                                .foregroundStyle(Tab.more.tint)
-                                .frame(width: 26)
-                            Text("Settings")
-                                .foregroundStyle(Color.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+                .listRowBackground(Senku.Surface.card)
             }
+            .scrollContentBackground(.hidden)
+            .pageBackground()
             .senkuBottomBarInset()
             .navigationTitle("More")
             .senkuWordmark()

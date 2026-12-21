@@ -15,6 +15,7 @@ struct SenkuWidgetsBundle: WidgetBundle {
         FoodWidget()
         ExpensesWidget()
         IncomeWidget()
+        DuesWidget()
         RestLiveActivity()
         if #available(iOS 18.0, *) {
             RestControl()

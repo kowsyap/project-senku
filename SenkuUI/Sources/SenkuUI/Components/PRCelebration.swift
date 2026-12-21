@@ -14,6 +14,8 @@ enum PRAnimation: String, CaseIterable, Identifiable {
     case saiyan
     case arise
     case domain
+    case thunder
+    case crowstorm
     /// The words alone.
     case plain
 
@@ -26,6 +28,8 @@ enum PRAnimation: String, CaseIterable, Identifiable {
         case .saiyan: "Super Saiyan"
         case .arise: "Arise"
         case .domain: "Domain Expansion"
+        case .thunder: "Thunder Breathing"
+        case .crowstorm: "Crowstorm"
         case .plain: "None"
         }
     }
@@ -33,7 +37,7 @@ enum PRAnimation: String, CaseIterable, Identifiable {
     var frameCount: Int {
         switch self {
         case .saiyan: 8
-        case .arise, .domain: 9
+        case .arise, .domain, .thunder, .crowstorm: 9
         case .plain: 0
         }
     }
@@ -44,6 +48,8 @@ enum PRAnimation: String, CaseIterable, Identifiable {
         case .saiyan, .plain: Senku.Palette.saiyan
         case .arise: Color(red: 0.58, green: 0.32, blue: 0.98)
         case .domain: Color(red: 0.42, green: 0.40, blue: 1)
+        case .thunder: Color(red: 1, green: 0.80, blue: 0.12)
+        case .crowstorm: Color(red: 0.92, green: 0.12, blue: 0.16)
         }
     }
 
@@ -53,6 +59,8 @@ enum PRAnimation: String, CaseIterable, Identifiable {
         case .saiyan, .plain: Color(red: 1, green: 0.93, blue: 0.45)
         case .arise: Color(red: 0.88, green: 0.80, blue: 1)
         case .domain: Color(red: 0.80, green: 0.90, blue: 1)
+        case .thunder: Color(red: 1, green: 0.97, blue: 0.70)
+        case .crowstorm: Color(red: 1, green: 0.72, blue: 0.68)
         }
     }
 

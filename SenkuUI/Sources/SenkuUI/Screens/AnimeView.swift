@@ -16,6 +16,9 @@ public struct AnimeView: View {
     @Bindable private var store: AnimeStore
 
     @State private var search = ""
+    @FocusState private var isTypingSearch: Bool
+    /// The list is moving under a finger or a fling.
+    @State private var isListScrolling = false
     /// Opens on All, which is the catalogue: the shelves are the front page.
     @State private var status: AnimeStatus?
     /// The widest pill could be, "Completed 999"; every pill is this wide.
@@ -124,49 +127,58 @@ public struct AnimeView: View {
 
     private var list: some View {
         List {
-            searchRow
-            hangingHeader
+            Group {
+                searchRow
+                hangingHeader
 
-            if isCatalogue {
-                ForEach(Array(shelves.enumerated()), id: \.element.title) { index, shelf in
-                    CatalogueShelf(
-                        title: shelf.title,
-                        driftSpeed: 11 + CGFloat(index % 3) * 3,
-                        entries: shelf.entries,
-                        namespace: posters,
-                        tint: tint(for:),
-                        onOpen: { editing = $0 },
-                        statusMenu: statusMenu(for:)
-                    )
-                }
-            } else if shown.isEmpty {
-                if search.isEmpty {
-                    Text("Nothing here yet")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
+                if isCatalogue {
+                    ForEach(Array(shelves.enumerated()), id: \.element.title) { index, shelf in
+                        CatalogueShelf(
+                            title: shelf.title,
+                            driftSpeed: 11 + CGFloat(index % 3) * 3,
+                            entries: shelf.entries,
+                            namespace: posters,
+                            tint: tint(for:),
+                            onOpen: { editing = $0 },
+                            statusMenu: statusMenu(for:)
+                        )
+                    }
+                } else if shown.isEmpty {
+                    if search.isEmpty {
+                        Text("Nothing here yet")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        ContentUnavailableView.search(text: search)
+                    }
                 } else {
-                    ContentUnavailableView.search(text: search)
-                }
-            } else {
-                ForEach(shown) { entry in
-                    Button {
-                        editing = entry
-                    } label: {
-                        row(entry)
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            deleting = entry
+                    ForEach(shown) { entry in
+                        Button {
+                            editing = entry
                         } label: {
-                            Label("Remove", systemImage: "trash")
+                            row(entry)
                         }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                deleting = entry
+                            } label: {
+                                Label("Remove", systemImage: "trash")
+                            }
+                        }
+                        // The edit made most often, without opening the form for it.
+                        .contextMenu { statusMenu(for: entry) }
                     }
-                    // The edit made most often, without opening the form for it.
-                    .contextMenu { statusMenu(for: entry) }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
+        .trackingScroll($isListScrolling)
+        // The sign and the shelves hold still while the list scrolls or
+        // search is being typed, so neither competes with what you're doing.
+        .environment(\.watchlistMotionHeld, isListScrolling || isTypingSearch)
     }
 
     /// Gallery or list, as picked in the sort panel, for every filter and
@@ -314,6 +326,7 @@ public struct AnimeView: View {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
                     TextField("Search by name or genre", text: $search)
+                        .focused($isTypingSearch)
                         .submitLabel(.search)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -1020,47 +1033,52 @@ struct WatchlistAdjustView: View {
 
     var body: some View {
         List {
-            Section {
-                ForEach(store.screens) { screen in
-                    HStack(spacing: 12) {
-                        Image(systemName: "rectangle.stack")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 22)
-                        TextField("Name", text: Binding(
-                            get: { store.screen(screen.id)?.name ?? "" },
-                            set: { store.renameScreen(screen.id, to: $0) }
-                        ))
-                        .submitLabel(.done)
-                        Text("\(store.count(on: screen.id))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) { deleting = screen } label: {
-                            Label("Delete", systemImage: "trash")
+            Group {
+                Section {
+                    ForEach(store.screens) { screen in
+                        HStack(spacing: 12) {
+                            Image(systemName: "rectangle.stack")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22)
+                            TextField("Name", text: Binding(
+                                get: { store.screen(screen.id)?.name ?? "" },
+                                set: { store.renameScreen(screen.id, to: $0) }
+                            ))
+                            .submitLabel(.done)
+                            Text("\(store.count(on: screen.id))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { deleting = screen } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
                         }
                     }
-                }
-                .onMove { store.moveScreens(from: $0, to: $1) }
+                    .onMove { store.moveScreens(from: $0, to: $1) }
 
-                HStack(spacing: 12) {
-                    Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(Senku.Palette.surplus)
-                        .frame(width: 22)
-                    TextField("New collection", text: $draft)
-                        .submitLabel(.done)
-                        .onSubmit(add)
-                    Button("Add", action: add)
-                        .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            } header: {
-                Text("Collections")
-            } footer: {
-                if store.screens.isEmpty {
-                    Text("The first collection takes everything already on the list.")
+                    HStack(spacing: 12) {
+                        Image(systemName: "plus.circle.fill")
+                            .foregroundStyle(Senku.Palette.surplus)
+                            .frame(width: 22)
+                        TextField("New collection", text: $draft)
+                            .submitLabel(.done)
+                            .onSubmit(add)
+                        Button("Add", action: add)
+                            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } header: {
+                    Text("Collections")
+                } footer: {
+                    if store.screens.isEmpty {
+                        Text("The first collection takes everything already on the list.")
+                    }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("Adjust")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -1351,6 +1369,8 @@ private extension View {
 /// Drag along it or tap a point.
 struct RatingRuler: View {
     @Binding var rating: Int?
+    /// Counts finger lifts, to tap once when a rating is set.
+    @State private var settled = 0
 
     private let points = Array(AnimeRating.range)
     /// The rating colours from 1 to 10, as a gradient along the track.
@@ -1423,10 +1443,18 @@ struct RatingRuler: View {
                             withAnimation(.snappy(duration: 0.18)) { rating = clamped }
                         }
                     }
+                    .onEnded { _ in settled += 1 }
             )
         }
         .frame(height: 60)
+        // A tick for every point passed, and a firmer tap when the finger
+        // lifts, heavier the higher the score; a 10 gets a little celebration.
         .sensoryFeedback(.selection, trigger: rating)
+        .sensoryFeedback(trigger: settled) { _, _ in
+            guard let rating else { return nil }
+            if rating == AnimeRating.range.upperBound { return .success }
+            return .impact(weight: rating >= 8 ? .heavy : rating >= 4 ? .medium : .light)
+        }
         .accessibilityElement()
         .accessibilityLabel("Your rating")
         .accessibilityValue(rating.map { "\($0), \(AnimeRating.word(for: $0))" } ?? "Not rated")
@@ -1460,13 +1488,7 @@ private extension View {
 #if !os(watchOS)
 /// The colour of a list's cards, for one drawn by hand.
 enum CardFill {
-    static var colour: Color {
-        #if os(iOS)
-        Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        Color.secondary.opacity(0.08)
-        #endif
-    }
+    static var colour: Color { Senku.Surface.card }
 }
 
 /// A card hung on two ropes from whatever is above it, swinging gently.
@@ -1479,13 +1501,15 @@ enum CardFill {
 struct HangingSign<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.watchlistMotionHeld) private var isHeld
 
     private let ropeLength: CGFloat = 18
     /// How far in from each side the ropes hang.
     private let ropeInset: CGFloat = 44
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
+        // 30 frames a second: the swing is slow enough that more is wasted.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || isHeld)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             let wave = reduceMotion ? 0 : sin(t * 0.9) + 0.25 * sin(t * 2.3 + 1)
             let angle = wave * 1.2          // degrees of tilt
@@ -1550,7 +1574,23 @@ struct HangingSign<Content: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The watchlist is being scrolled or searched: its moving parts wait.
+    @Entry var watchlistMotionHeld = false
+}
+
 private extension View {
+    /// Notes whether a scroll view is moving; nothing before iOS 18, which
+    /// cannot say.
+    @ViewBuilder
+    func trackingScroll(_ isScrolling: Binding<Bool>) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            onScrollPhaseChange { _, phase in isScrolling.wrappedValue = phase != .idle }
+        } else {
+            self
+        }
+    }
+
     /// Lets a shelf creep along by itself; nothing before iOS 18, which lacks
     /// the scroll position it needs.
     @ViewBuilder
@@ -1576,10 +1616,16 @@ private struct ShelfDrift: ViewModifier {
     @State private var direction: CGFloat = 1
     @State private var isTouching = false
     @State private var resumeAt = Date.now.addingTimeInterval(1.5)
+    @State private var isHeld = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.watchlistMotionHeld) private var heldByList
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: heldByList, initial: true) { _, held in
+                isHeld = held
+                if !held { resumeAt = max(resumeAt, .now.addingTimeInterval(1)) }
+            }
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentSize.width - geometry.containerSize.width
@@ -1603,7 +1649,7 @@ private struct ShelfDrift: ViewModifier {
                     let now = Date.now
                     let step = now.timeIntervalSince(last)
                     last = now
-                    guard !isTouching, now >= resumeAt, maxOffset > 0 else { continue }
+                    guard !isTouching, !isHeld, now >= resumeAt, maxOffset > 0 else { continue }
 
                     offset += direction * speed * step
                     if offset >= maxOffset { offset = maxOffset; direction = -1 }

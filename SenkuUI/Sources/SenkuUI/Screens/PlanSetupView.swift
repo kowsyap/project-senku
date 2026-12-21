@@ -79,8 +79,13 @@ public struct PlanSetupView: View {
         .sheet(isPresented: $isSwitching) {
             NavigationStack {
                 List {
-                    templateSection { switchingTo = $0 }
+                    Group {
+                        templateSection { switchingTo = $0 }
+                    }
+                    .listRowBackground(Senku.Surface.card)
                 }
+                .scrollContentBackground(.hidden)
+                .pageBackground()
                 .navigationTitle("Change Split")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -120,17 +125,22 @@ public struct PlanSetupView: View {
     /// shoulders.
     private var templateChooser: some View {
         List {
-            templateSection { store.adopt($0) }
+            Group {
+                templateSection { store.adopt($0) }
 
-            Section {
-                Button {
-                    isAddingDay = true
-                } label: {
-                    Label("Build my own", systemImage: "square.and.pencil")
+                Section {
+                    Button {
+                        isAddingDay = true
+                    } label: {
+                        Label("Build my own", systemImage: "square.and.pencil")
+                    }
+                    importRow
                 }
-                importRow
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
     }
 
     /// A programme you already have — from a coach, a spreadsheet, a PDF.
@@ -171,57 +181,62 @@ public struct PlanSetupView: View {
 
     private var dayList: some View {
         List {
-            Section {
-                ForEach(store.days) { day in
-                    Button {
-                        editing = day
-                    } label: {
-                        dayRow(day)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            deleting = day
+            Group {
+                Section {
+                    ForEach(store.days) { day in
+                        Button {
+                            editing = day
                         } label: {
-                            Label("Delete", systemImage: "trash")
+                            dayRow(day)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                deleting = day
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                    }
+                    .onMove { store.move(fromOffsets: $0, toOffset: $1) }
+                } header: {
+                    Text("Days")
+                }
+
+                // Stated, not scolded: leaving legs out may be a choice. One line,
+                // laid out like a day so its box lines up with theirs.
+                if !store.plan.untrainedGroups.isEmpty {
+                    Section {
+                        HStack(spacing: 10) {
+                            Text("Not in your week")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            groupBox(store.plan.untrainedGroups)
+                            countColumn { Color.clear.frame(height: 1) }
                         }
                     }
                 }
-                .onMove { store.move(fromOffsets: $0, toOffset: $1) }
-            } header: {
-                Text("Days")
-            }
 
-            // Stated, not scolded: leaving legs out may be a choice. One line,
-            // laid out like a day so its box lines up with theirs.
-            if !store.plan.untrainedGroups.isEmpty {
+                targetSection
+
+                RestAfterSetSection()
+
+                PRAnimationSection()
+
+                // Side by side: both are ways to replace the week wholesale.
                 Section {
                     HStack(spacing: 10) {
-                        Text("Not in your week")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        groupBox(store.plan.untrainedGroups)
-                        countColumn { Color.clear.frame(height: 1) }
+                        wideButton("Change split", symbol: "arrow.triangle.2.circlepath") { isSwitching = true }
+                        wideButton("Plan Builder", symbol: "wand.and.sparkles") { isBuilding = true }
                     }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
             }
-
-            targetSection
-
-            RestAfterSetSection()
-
-            PRAnimationSection()
-
-            // Side by side: both are ways to replace the week wholesale.
-            Section {
-                HStack(spacing: 10) {
-                    wideButton("Change split", symbol: "arrow.triangle.2.circlepath") { isSwitching = true }
-                    wideButton("Plan Builder", symbol: "wand.and.sparkles") { isBuilding = true }
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationDestination(isPresented: $isBuilding) {
             PlanImportView(store: store, library: library)
         }

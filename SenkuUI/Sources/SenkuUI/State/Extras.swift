@@ -81,6 +81,7 @@ extension Extra {
         case .expenses:
             document.expenses = data.expenses.entries
             document.expenseCategories = data.expenses.customCategories.isEmpty ? nil : data.expenses.customCategories
+            document.expenseLimits = data.expenses.limits.isEmpty ? nil : data.expenses.limits
         case .income:
             document.income = data.income.entries
         }
@@ -181,6 +182,11 @@ public final class ExtraStore {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: "SenkuExpenses")
         WidgetCenter.shared.reloadTimelines(ofKind: "SenkuIncome")
+        WidgetCenter.shared.reloadTimelines(ofKind: "SenkuDues")
+        #endif
+        #if os(iOS)
+        // The watch drops or shows the Dues and Expenses pages.
+        Task { @MainActor in PhoneSync.schedulePublish() }
         #endif
     }
 }

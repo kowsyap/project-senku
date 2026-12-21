@@ -41,7 +41,7 @@ struct PlateCalculatorView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .senkuBottomBarInset()
         .dismissableKeyboard()
         // An empty bar, which is where every load starts — and one press of

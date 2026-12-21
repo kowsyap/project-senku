@@ -55,6 +55,20 @@ public enum PhoneSync {
         publish()
     }
 
+    private static var isScheduled = false
+
+    /// A publish shortly, once however many saves ask for it: a burst of
+    /// edits costs one read of every store, not one each.
+    public static func schedulePublish() {
+        guard !isScheduled else { return }
+        isScheduled = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            isScheduled = false
+            publish()
+        }
+    }
+
     /// Everything the watch draws, read fresh and sent as one context.
     public static func publish() {
         let profile = ProfileStore().profile
@@ -65,10 +79,25 @@ public enum PhoneSync {
             water: WaterSummary(store: WaterStore(), profile: profile, workouts: workouts)
         )
         ProfileSync.shared.send(intake: IntakeSummary(store: IntakeStore(), profile: profile))
+        ProfileSync.shared.send(dues: ExtraStore.isInstalled(.dues) ? DuesSummary(store: DueDateStore()) : nil)
+        ProfileSync.shared.send(spend: ExtraStore.isInstalled(.expenses) ? SpendSummary(store: MoneyStore(.expenses)) : nil)
 
         // Last, because this is the call that actually puts the context on the
         // wire — the three above only park their summaries for it to carry.
         ProfileSync.shared.send(profile)
+    }
+}
+extension SpendSummary {
+    /// This month's spending by category, coloured as the phone's donut is.
+    init(store: MoneyStore, now: Date = .now) {
+        let month = YearMonth(now)
+        let groups = MoneyReport(store.entries, range: month...month, grouping: .category).topGroups(6)
+        let hexes = MoneyStyle.hexes(for: groups.map(\.key))
+        self.init(
+            month: month,
+            total: groups.reduce(0) { $0 + $1.total },
+            slices: groups.map { Slice(name: $0.key, total: $0.total, colour: hexes[$0.key]?.dark ?? MoneyStyle.otherHex.dark) }
+        )
     }
 }
 #endif

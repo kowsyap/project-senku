@@ -329,53 +329,58 @@ struct CardioDetailSheet: View {
 
     var body: some View {
         List {
-            Section {
-                if let plan, !plan.isEmpty {
-                    CardioProtocolCard(plan: plan)
-                        .padding(.vertical, 4)
-                }
-
-                Button {
-                    isEditingPlan = true
-                } label: {
-                    Label(
-                        plan == nil ? "Add a plan" : "Edit plan",
-                        systemImage: plan == nil ? "plus" : "square.and.pencil"
-                    )
-                }
-            } header: {
-                Text("Plan")
-            }
-
-            Section {
-                ForEach(entry.records) { record in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line(for: record))
-                            .font(.system(.body, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.primary)
-                        Text(record.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            Group {
+                Section {
+                    if let plan, !plan.isEmpty {
+                        CardioProtocolCard(plan: plan)
+                            .padding(.vertical, 4)
                     }
-                    .swipeActions {
-                        Button(role: .destructive) {
-                            deleting = record
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+
+                    Button {
+                        isEditingPlan = true
+                    } label: {
+                        Label(
+                            plan == nil ? "Add a plan" : "Edit plan",
+                            systemImage: plan == nil ? "plus" : "square.and.pencil"
+                        )
+                    }
+                } header: {
+                    Text("Plan")
+                }
+
+                Section {
+                    ForEach(entry.records) { record in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line(for: record))
+                                .font(.system(.body, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.primary)
+                            Text(record.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                deleting = record
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
                         }
                     }
-                }
 
-                Button {
-                    isAdding = true
-                } label: {
-                    Label("Add a session", systemImage: "plus")
+                    Button {
+                        isAdding = true
+                    } label: {
+                        Label("Add a session", systemImage: "plus")
+                    }
+                } header: {
+                    Text("Records")
                 }
-            } header: {
-                Text("Records")
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle(name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

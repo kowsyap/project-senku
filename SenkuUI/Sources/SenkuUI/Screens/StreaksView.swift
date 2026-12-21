@@ -96,7 +96,7 @@ struct StreaksView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .senkuBottomBarInset()
         // A dialog of its own rather than the system alert. Two buttons on one
         // line, and the one that does something wears the habit's colour —

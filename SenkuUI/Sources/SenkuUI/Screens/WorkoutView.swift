@@ -157,58 +157,63 @@ public struct WorkoutView: View {
         let outstanding = plans.readyDays.filter { !done.contains($0.id) }
 
         return List {
-            Section {
-                ForEach(plans.readyDays) { day in
-                    let isDone = done.contains(day.id)
+            Group {
+                Section {
+                    ForEach(plans.readyDays) { day in
+                        let isDone = done.contains(day.id)
 
-                    VStack(alignment: .leading, spacing: 12) {
-                        Button {
-                            // A day already trained this week opens as a record
-                            // of what you did, not as a fresh session. The week
-                            // is the unit the plan is written in, and starting
-                            // Legs twice in one week is nearly always a mis-tap
-                            // rather than a decision — so the second tap shows
-                            // you the workout you are half-remembering instead
-                            // of quietly opening an empty one over it.
-                            //
-                            // Any other day opens out first: what is in it, and
-                            // Start. A tap that starts a session straight away was
-                            // a session started by brushing the list.
-                            if isDone {
-                                reviewing = workouts.lastSession(forDay: day.id)
-                            } else {
-                                withAnimation(.snappy) {
-                                    expanded = expanded == day.id ? nil : day.id
+                        VStack(alignment: .leading, spacing: 12) {
+                            Button {
+                                // A day already trained this week opens as a record
+                                // of what you did, not as a fresh session. The week
+                                // is the unit the plan is written in, and starting
+                                // Legs twice in one week is nearly always a mis-tap
+                                // rather than a decision — so the second tap shows
+                                // you the workout you are half-remembering instead
+                                // of quietly opening an empty one over it.
+                                //
+                                // Any other day opens out first: what is in it, and
+                                // Start. A tap that starts a session straight away was
+                                // a session started by brushing the list.
+                                if isDone {
+                                    reviewing = workouts.lastSession(forDay: day.id)
+                                } else {
+                                    withAnimation(.snappy) {
+                                        expanded = expanded == day.id ? nil : day.id
+                                    }
                                 }
+                            } label: {
+                                dayCard(day, isDone: isDone, isExpanded: expanded == day.id)
                             }
-                        } label: {
-                            dayCard(day, isDone: isDone, isExpanded: expanded == day.id)
-                        }
 
-                        if expanded == day.id, !isDone {
-                            dayDetail(day)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                            if expanded == day.id, !isDone {
+                                dayDetail(day)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
                         }
+                        // Borderless, so the header and Start are two buttons rather
+                        // than one row-sized one.
+                        .buttonStyle(.borderless)
+                        // A grey ground for a day already trained. The tick and the
+                        // faded glyphs say it too, but the row's own background is
+                        // what reads at a glance, before anything on it is looked
+                        // at — which is the whole question this screen answers.
+                        .listRowBackground(rowBackground(isDone: isDone))
                     }
-                    // Borderless, so the header and Start are two buttons rather
-                    // than one row-sized one.
-                    .buttonStyle(.borderless)
-                    // A grey ground for a day already trained. The tick and the
-                    // faded glyphs say it too, but the row's own background is
-                    // what reads at a glance, before anything on it is looked
-                    // at — which is the whole question this screen answers.
-                    .listRowBackground(rowBackground(isDone: isDone))
                 }
-            }
 
-            // Where the week stands, after the days rather than over them:
-            // a track with a segment per day, lit as each one is trained.
-            Section {
-                weekTrack(days: plans.readyDays, done: done)
+                // Where the week stands, after the days rather than over them:
+                // a track with a segment per day, lit as each one is trained.
+                Section {
+                    weekTrack(days: plans.readyDays, done: done)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
             }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
     }
 
     /// The week as steps: a circle per day joined by a line, ticked from the
@@ -287,13 +292,20 @@ public struct WorkoutView: View {
     /// Grey for a day already trained, and the list's own card colour
     /// otherwise — which has to be named explicitly, because setting a row
     /// background at all replaces the default rather than tinting it.
-    private func rowBackground(isDone: Bool) -> Color {
-        if isDone { return Color.secondary.opacity(0.12) }
-        #if os(iOS)
-        return Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        return Color.clear
-        #endif
+    /// The same card as everywhere else, done or not: a done day says so by
+    /// its tick and dimmed name, not by a different card.
+    /// A finished day wears a faint green, the ✓'s colour, so it reads as
+    /// done at a glance before anything on the row is read.
+    @ViewBuilder
+    private func rowBackground(isDone: Bool) -> some View {
+        if isDone {
+            ZStack {
+                Senku.Surface.card
+                Senku.Palette.surplus.opacity(0.14)
+            }
+        } else {
+            Senku.Surface.card
+        }
     }
 
     /// An opened day: its muscles large on the left, and Start on the right.
@@ -425,52 +437,57 @@ struct WorkoutHistoryView: View {
         let layout = WorkoutHistoryLayout.make(history: workouts.history, plan: plan)
 
         List {
-            if !layout.thisWeek.isEmpty {
-                Section("This week") {
-                    sessionRows(layout.thisWeek)
+            Group {
+                if !layout.thisWeek.isEmpty {
+                    Section("This week") {
+                        sessionRows(layout.thisWeek)
+                    }
                 }
-            }
 
-            // A card of its own for each week, close together: the wide gap
-            // is the one between this week's workouts and the weeks.
-            ForEach(Array(layout.weeks.enumerated()), id: \.element.id) { index, week in
-                let previous = layout.weeks.indices.contains(index + 1) ? layout.weeks[index + 1] : nil
-                let isOpen = expanded == week.id
+                // A card of its own for each week, close together: the wide gap
+                // is the one between this week's workouts and the weeks.
+                ForEach(Array(layout.weeks.enumerated()), id: \.element.id) { index, week in
+                    let previous = layout.weeks.indices.contains(index + 1) ? layout.weeks[index + 1] : nil
+                    let isOpen = expanded == week.id
 
-                Section {
-                    Button {
-                        withAnimation(.snappy) {
-                            expanded = isOpen ? nil : week.id
+                    Section {
+                        Button {
+                            withAnimation(.snappy) {
+                                expanded = isOpen ? nil : week.id
+                            }
+                        } label: {
+                            weekCard(week, isOpen: isOpen)
                         }
-                    } label: {
-                        weekCard(week, isOpen: isOpen)
-                    }
 
-                    if isOpen {
-                        WeekAnalysis(
-                            week: week,
-                            previous: previous,
-                            plan: plan,
-                            records: records,
-                            library: library,
-                            unitSystem: unitSystem
-                        )
-                        sessionRows(week.sessions)
+                        if isOpen {
+                            WeekAnalysis(
+                                week: week,
+                                previous: previous,
+                                plan: plan,
+                                records: records,
+                                library: library,
+                                unitSystem: unitSystem
+                            )
+                            sessionRows(week.sessions)
+                        }
+                    } header: {
+                        // Labels where the list changes: this week, once it is a
+                        // finished card of its own, and the first week before it.
+                        if week.interval.contains(.now) {
+                            Text("This week")
+                        } else if index == 0 || layout.weeks[index - 1].interval.contains(.now) {
+                            Text("Previous weeks")
+                        }
                     }
-                } header: {
-                    // Labels where the list changes: this week, once it is a
-                    // finished card of its own, and the first week before it.
-                    if week.interval.contains(.now) {
-                        Text("This week")
-                    } else if index == 0 || layout.weeks[index - 1].interval.contains(.now) {
-                        Text("Previous weeks")
-                    }
+                    #if os(iOS)
+                    .listSectionSpacing(8)
+                    #endif
                 }
-                #if os(iOS)
-                .listSectionSpacing(8)
-                #endif
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .senkuBottomBarInset()
         .navigationTitle("History")
         #if os(iOS)

@@ -72,7 +72,7 @@ public struct ProfileDashboardView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .onAppear {
             cycle.reload()
             // A fortnight that came out on track is settled; save that, so a
@@ -182,7 +182,7 @@ struct ProfileEditorSheet: View {
                 .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity)
             }
-            .background(.background)
+            .pageBackground()
             .dismissableKeyboard()
             .navigationTitle(title)
             #if os(iOS)

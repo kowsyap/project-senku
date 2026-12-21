@@ -102,7 +102,7 @@ public struct WeightLogView: View {
         Group {
             ScrollView { content }
         }
-        .background(.background)
+        .pageBackground()
         .task {
             // The chart begins where the profile does, so the first reading you
             // log is a second point on a line rather than a lone dot.
@@ -553,7 +553,7 @@ private struct WeighInEditor: View {
                 }
                 .padding()
             }
-            .background(.background)
+            .pageBackground()
             .dismissableKeyboard()
             .navigationTitle("Log Weight")
             #if os(iOS)

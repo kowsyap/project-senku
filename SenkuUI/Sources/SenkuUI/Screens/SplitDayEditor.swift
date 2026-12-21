@@ -538,45 +538,50 @@ private struct ExerciseContribution: View {
 
     var body: some View {
         List {
-            Section {
-                Text(exercise.name).font(.headline)
-                if !exercise.description.isEmpty {
-                    Text(exercise.description)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+            Group {
+                Section {
+                    Text(exercise.name).font(.headline)
+                    if !exercise.description.isEmpty {
+                        Text(exercise.description)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    LabeledContent("Equipment", value: exercise.equipment.title)
                 }
-                LabeledContent("Equipment", value: exercise.equipment.title)
-            }
 
-            Section {
-                ForEach(groups) { group in
-                    let marginal = MuscleCoverage.marginalValue(
-                        of: exercise,
-                        within: within,
-                        for: group,
-                        in: catalogue
-                    )
-                    LabeledContent(group.title) {
-                        Text(marginal < 0.005 ? "nothing it does not already have" : "\(Int((marginal * 100).rounded()))%")
-                            .foregroundStyle(marginal < 0.005 ? .secondary : .primary)
+                Section {
+                    ForEach(groups) { group in
+                        let marginal = MuscleCoverage.marginalValue(
+                            of: exercise,
+                            within: within,
+                            for: group,
+                            in: catalogue
+                        )
+                        LabeledContent(group.title) {
+                            Text(marginal < 0.005 ? "nothing it does not already have" : "\(Int((marginal * 100).rounded()))%")
+                                .foregroundStyle(marginal < 0.005 ? .secondary : .primary)
+                        }
+                    }
+                } header: {
+                    Text("Dropping this would cost")
+                }
+
+                Section {
+                    ForEach(exercise.targetMuscles, id: \.self) { muscle in
+                        Text(muscle)
+                    }
+                } header: {
+                    Text("Trains")
+                } footer: {
+                    if exercise.isCustom {
+                        Text("You classified this exercise, so these figures rest on your own reading of it rather than on the catalogue.")
                     }
                 }
-            } header: {
-                Text("Dropping this would cost")
             }
-
-            Section {
-                ForEach(exercise.targetMuscles, id: \.self) { muscle in
-                    Text(muscle)
-                }
-            } header: {
-                Text("Trains")
-            } footer: {
-                if exercise.isCustom {
-                    Text("You classified this exercise, so these figures rest on your own reading of it rather than on the catalogue.")
-                }
-            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("Contribution")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

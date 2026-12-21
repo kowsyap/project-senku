@@ -132,49 +132,54 @@ public struct DueDatesView: View {
 
     private var list: some View {
         List {
-            monthTotal
+            Group {
+                monthTotal
 
-            ForEach(groups) { group in
-                Section {
-                    ForEach(group.items) { item in
-                        Button {
-                            editing = item
-                        } label: {
-                            row(item)
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .leading) {
-                            if item.isOpen() {
-                                Button {
-                                    tick(item)
-                                } label: {
-                                    Label("Done", systemImage: "checkmark")
-                                }
-                                .tint(Senku.Palette.surplus)
-                            }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                deleting = item
+                ForEach(groups) { group in
+                    Section {
+                        ForEach(group.items) { item in
+                            Button {
+                                editing = item
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                row(item)
                             }
-                        }
-                        .contextMenu {
-                            if item.doneThrough != nil {
-                                Button {
-                                    store.undoDone(item.id)
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .leading) {
+                                if item.isOpen() {
+                                    Button {
+                                        tick(item)
+                                    } label: {
+                                        Label("Done", systemImage: "checkmark")
+                                    }
+                                    .tint(Senku.Palette.surplus)
+                                }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    deleting = item
                                 } label: {
-                                    Label("Undo last payment", systemImage: "arrow.uturn.backward")
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                            .contextMenu {
+                                if item.doneThrough != nil {
+                                    Button {
+                                        store.undoDone(item.id)
+                                    } label: {
+                                        Label("Undo last payment", systemImage: "arrow.uturn.backward")
+                                    }
                                 }
                             }
                         }
+                    } header: {
+                        Text(group.title)
                     }
-                } header: {
-                    Text(group.title)
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
     }
 
     /// What this month comes to, across the top — only when something has an
@@ -337,44 +342,49 @@ struct DueHistoryView: View {
 
     var body: some View {
         List {
-            ForEach(months) { month in
-                Section {
-                    ForEach(month.rows, id: \.entry.id) { row in
+            Group {
+                ForEach(months) { month in
+                    Section {
+                        ForEach(month.rows, id: \.entry.id) { row in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.item.title)
+                                        .foregroundStyle(Color.primary)
+                                    Text("Due \(DueFormat.date(row.entry.due)) · done \(DueFormat.date(row.entry.doneAt))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if let amount = row.entry.amount, amount > 0 {
+                                    Text(DueFormat.money(amount))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.primary)
+                                }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    store.removeCompletion(row.entry.id, from: row.item.id)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                    } header: {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.item.title)
-                                    .foregroundStyle(Color.primary)
-                                Text("Due \(DueFormat.date(row.entry.due)) · done \(DueFormat.date(row.entry.doneAt))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(month.id.formatted(.dateTime.month(.wide).year()))
                             Spacer()
-                            if let amount = row.entry.amount, amount > 0 {
-                                Text(DueFormat.money(amount))
+                            if month.total > 0 {
+                                Text(DueFormat.money(month.total))
                                     .monospacedDigit()
-                                    .foregroundStyle(Color.primary)
                             }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                store.removeCompletion(row.entry.id, from: row.item.id)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text(month.id.formatted(.dateTime.month(.wide).year()))
-                        Spacer()
-                        if month.total > 0 {
-                            Text(DueFormat.money(month.total))
-                                .monospacedDigit()
                         }
                     }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .overlay {
             if store.log.isEmpty {
                 ContentUnavailableView(

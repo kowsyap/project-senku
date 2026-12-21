@@ -5,8 +5,8 @@ import SenkuCore
 
 /// Spending or income on the Home Screen.
 ///
-/// Small: the same donut as the money screen, over all time, the total in its
-/// middle. Medium: that donut beside the last six months as bars.
+/// Small: a donut with the total in its middle — this month for expenses, all
+/// time for income. Medium: that donut beside the last six months as bars.
 public struct MoneyWidgetView: View {
     private let kind: MoneyStore.Kind
     private let entries: [MoneyEntry]
@@ -35,6 +35,16 @@ public struct MoneyWidgetView: View {
         MoneyReport(entries, range: MoneyPeriod.all.range(now: now, earliest: earliest), grouping: grouping)
     }
 
+    private var thisMonth: MoneyReport {
+        MoneyReport(entries, range: now...now, grouping: grouping)
+    }
+
+    /// Expenses show this month, where a budget is spent; income all time.
+    private var donutReport: MoneyReport { kind == .expenses ? thisMonth : allTime }
+    private var donutLabel: String {
+        kind == .expenses ? now.firstDay().formatted(.dateTime.month(.wide)) : "All time"
+    }
+
     private var lastSix: MoneyReport {
         MoneyReport(entries, range: MoneyPeriod.months(6).range(now: now, earliest: earliest), grouping: grouping)
     }
@@ -52,7 +62,7 @@ public struct MoneyWidgetView: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
                     header
-                    donut(allTime)
+                    donut(donutReport)
                 }
                 months(lastSix)
             }
@@ -74,16 +84,24 @@ public struct MoneyWidgetView: View {
     private func donut(_ report: MoneyReport) -> some View {
         let groups = report.topGroups(6)
         let colors = MoneyStyle.colors(for: groups.map(\.key))
-        return Chart(groups) { group in
-            SectorMark(
-                angle: .value("Total", group.total),
-                innerRadius: .ratio(0.64),
-                angularInset: 1.5
-            )
-            .cornerRadius(2)
-            .foregroundStyle(colors[group.key] ?? MoneyStyle.other)
+        return ZStack {
+            // Nothing spent yet this month: an empty ring, not a blank.
+            if groups.isEmpty {
+                Circle()
+                    .stroke(Color.secondary.opacity(0.2), lineWidth: 12)
+                    .padding(6)
+            }
+            Chart(groups) { group in
+                SectorMark(
+                    angle: .value("Total", group.total),
+                    innerRadius: .ratio(0.64),
+                    angularInset: 1.5
+                )
+                .cornerRadius(2)
+                .foregroundStyle(colors[group.key] ?? MoneyStyle.other)
+            }
+            .chartLegend(.hidden)
         }
-        .chartLegend(.hidden)
         .overlay {
             VStack(spacing: 0) {
                 Text(Self.short(report.total))
@@ -91,14 +109,14 @@ public struct MoneyWidgetView: View {
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
-                Text("all time")
+                Text(donutLabel)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(MoneyStyle.money(report.total)) all time")
+        .accessibilityLabel("\(title), \(MoneyStyle.money(report.total)) \(donutLabel)")
     }
 
     private func months(_ report: MoneyReport) -> some View {
@@ -134,12 +152,12 @@ public struct MoneyWidgetView: View {
         }
     }
 
-    /// The extra is out: say how to bring it back rather than show nothing.
+    /// The extra is out.
     private var notAdded: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
             Spacer()
-            Text("Add \(title) in Senku's More tab to use this.")
+            Text("No \(title)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

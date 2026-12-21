@@ -23,6 +23,8 @@ public final class MoneyStore {
     public private(set) var entries: [MoneyEntry] = []
     /// Categories added beside the built-in ones. Spends only.
     public private(set) var customCategories: [String] = []
+    /// How much a month may spend. Spends only.
+    public private(set) var limits = SpendLimits()
 
     public init(_ kind: Kind, defaults: UserDefaults = SenkuStorage.shared) {
         self.kind = kind
@@ -32,6 +34,7 @@ public final class MoneyStore {
 
     var storageKey: String { "senku.\(kind.rawValue).v1" }
     static let categoriesKey = "senku.expenses.categories.v1"
+    static let limitsKey = "senku.expenses.limits.v1"
 
     public var grouping: MoneyReport.Grouping { kind == .expenses ? .category : .name }
 
@@ -76,6 +79,23 @@ public final class MoneyStore {
         return true
     }
 
+    public func setLimits(_ new: SpendLimits) {
+        guard kind == .expenses else { return }
+        limits = new.cleaned()
+        persistLimits()
+    }
+
+    /// Limits from a backup, joined to what is here.
+    public func restoreLimits(_ other: SpendLimits?) {
+        guard let other, kind == .expenses else { return }
+        setLimits(limits.joined(with: other))
+    }
+
+    /// This month against every limit set.
+    public func limitStatuses(in month: YearMonth = .current()) -> [LimitStatus] {
+        limits.statuses(entries, in: month)
+    }
+
     public func suggestions(for text: String) -> [MoneySuggestions.Suggestion] {
         MoneySuggestions.matching(text, in: entries)
     }
@@ -98,6 +118,7 @@ public final class MoneyStore {
     public func removeCategory(_ name: String) {
         guard customCategories.contains(name) else { return }
         customCategories.removeAll { $0 == name }
+        if limits.byCategory.removeValue(forKey: name) != nil { persistLimits() }
         for index in entries.indices where entries[index].category == name {
             entries[index].category = ExpenseCategory.fallback
         }
@@ -109,9 +130,15 @@ public final class MoneyStore {
     public func eraseAll() {
         entries = []
         customCategories = []
+        limits = SpendLimits()
         persist()
         persistCategories()
+        persistLimits()
     }
+
+    /// Posted when a spend is saved from outside the screens — by Siri — so
+    /// an open Expenses page re-reads instead of showing what it had.
+    public static let changedOutside = Notification.Name("senku.money.changedOutside")
 
     public func reload() {
         if let data = defaults.data(forKey: storageKey),
@@ -122,6 +149,9 @@ public final class MoneyStore {
         }
         sort()
         customCategories = kind == .expenses ? (defaults.stringArray(forKey: Self.categoriesKey) ?? []) : []
+        limits = kind == .expenses
+            ? (defaults.data(forKey: Self.limitsKey).flatMap { try? JSONDecoder().decode(SpendLimits.self, from: $0) } ?? SpendLimits())
+            : SpendLimits()
     }
 
     /// Your categories from a backup, joined to what is here.
@@ -142,6 +172,19 @@ public final class MoneyStore {
         #if canImport(WidgetKit) && !os(watchOS)
         WidgetCenter.shared.reloadTimelines(ofKind: kind == .expenses ? "SenkuExpenses" : "SenkuIncome")
         #endif
+        #if os(iOS)
+        // The watch shows this month's spending.
+        if kind == .expenses { Task { @MainActor in PhoneSync.schedulePublish() } }
+        #endif
+    }
+
+    private func persistLimits() {
+        guard kind == .expenses else { return }
+        if limits.isEmpty {
+            defaults.removeObject(forKey: Self.limitsKey)
+        } else if let data = try? JSONEncoder().encode(limits) {
+            defaults.set(data, forKey: Self.limitsKey)
+        }
     }
 
     private func persistCategories() {

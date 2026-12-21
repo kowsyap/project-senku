@@ -60,7 +60,7 @@ public struct IntakeView: View {
                 noTargets
             }
         }
-        .background(.background)
+        .pageBackground()
         .senkuBottomBarInset()
         .toolbar {
             if today != nil {

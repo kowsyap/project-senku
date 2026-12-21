@@ -86,7 +86,7 @@ struct ProgressPhotosView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(.background)
+        .pageBackground()
         .navigationTitle("Evolution")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

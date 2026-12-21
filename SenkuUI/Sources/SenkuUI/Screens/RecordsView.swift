@@ -263,7 +263,7 @@ public struct RecordsView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { isAdding = true } label: {
@@ -596,7 +596,7 @@ private struct RecordDetailSheet: View {
                 }
                 .padding()
             }
-            .background(.background)
+            .pageBackground()
             .navigationTitle(name)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -796,7 +796,7 @@ private struct RecordValueEditor: View {
     var body: some View {
         NavigationStack {
             ScrollView { fields }
-                .background(.background)
+                .pageBackground()
                 .dismissableKeyboard()
                 .navigationTitle("New Record")
                 #if os(iOS)
@@ -991,7 +991,7 @@ private struct RecordEditor: View {
                     }
                 }
             }
-            .background(.background)
+            .pageBackground()
         }
     }
 }

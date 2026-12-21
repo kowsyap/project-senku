@@ -249,7 +249,7 @@ public struct ExercisePicker: View {
                 }
             }
         }
-        .background(.background)
+        .pageBackground()
     }
 
     /// A group that is not a muscle: full width, a heart, its own colour.
@@ -373,52 +373,57 @@ public struct ExercisePicker: View {
 
     private var exerciseList: some View {
         List {
-            if !search.isEmpty {
-                Section("Matches") {
-                    ForEach(searchResults) { row($0) }
-                }
-            } else if let group {
-                Section {
-                    VStack(spacing: 4) {
-                        GroupGlyph(group: group, size: 54)
-                            .frame(height: 54)
-                        Text(group.title)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+            Group {
+                if !search.isEmpty {
+                    Section("Matches") {
+                        ForEach(searchResults) { row($0) }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                // A list row carries its own insets, and a section its own gap
-                // above and below. Both were padding this header out to twice
-                // its content — the space was the list's, not the view's.
-                .listRowInsets(EdgeInsets())
+                } else if let group {
+                    Section {
+                        VStack(spacing: 4) {
+                            GroupGlyph(group: group, size: 54)
+                                .frame(height: 54)
+                            Text(group.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    // A list row carries its own insets, and a section its own gap
+                    // above and below. Both were padding this header out to twice
+                    // its content — the space was the list's, not the view's.
+                    .listRowInsets(EdgeInsets())
 
-                Section {
-                    if available(in: group).isEmpty {
-                        Text("Every \(group.title.lowercased()) exercise already has a record. Open it from the list to add another.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(available(in: group)) { row($0) }
+                    Section {
+                        if available(in: group).isEmpty {
+                            Text("Every \(group.title.lowercased()) exercise already has a record. Open it from the list to add another.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(available(in: group)) { row($0) }
+                        }
                     }
-                }
 
-                Section {
-                    Button {
-                        isCreating = true
-                    } label: {
-                        Label("Add your own to \(group.title)", systemImage: "plus.circle")
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                    Section {
+                        Button {
+                            isCreating = true
+                        } label: {
+                            Label("Add your own to \(group.title)", systemImage: "plus.circle")
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         #if os(iOS)
         .listSectionSpacing(.compact)
         #endif
@@ -692,7 +697,7 @@ struct ExerciseInfoSheet: View {
                 }
                 .padding()
             }
-            .background(.background)
+            .pageBackground()
             .navigationTitle(exercise.name)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

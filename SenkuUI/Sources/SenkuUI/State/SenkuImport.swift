@@ -65,6 +65,7 @@ public struct SenkuImportDocument: Codable, Sendable {
     /// Spends, and the categories added beside the built-in ones.
     public var expenses: [MoneyEntry]?
     public var expenseCategories: [String]?
+    public var expenseLimits: SpendLimits?
     public var income: [MoneyEntry]?
 
     /// A drink, as somebody would actually type it.
@@ -263,6 +264,7 @@ public struct SenkuImportDocument: Codable, Sendable {
         document.dueDates = dueDates?.items
         document.expenses = expenses?.entries
         document.expenseCategories = expenses.flatMap { $0.customCategories.isEmpty ? nil : $0.customCategories }
+        document.expenseLimits = expenses.flatMap { $0.limits.isEmpty ? nil : $0.limits }
         document.income = income?.entries
         document.watchlistScreens = anime.screens.isEmpty ? nil : anime.screens
         document.settings = settingsFrom.map { SettingsBackup.capture(from: $0) }
@@ -591,6 +593,7 @@ public enum SenkuImporter {
 
         if let expenses {
             expenses.restoreCategories(document.expenseCategories ?? [])
+            expenses.restoreLimits(document.expenseLimits)
             for entry in document.expenses ?? [] {
                 if expenses.restore(entry) { summary.expensesAdded += 1 } else { summary.expensesSkipped += 1 }
             }
