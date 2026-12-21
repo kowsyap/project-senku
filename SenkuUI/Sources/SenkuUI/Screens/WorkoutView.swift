@@ -66,16 +66,6 @@ public struct WorkoutView: View {
             }
         }
         .toolbar {
-            // Always there, live session or not: the bar is loaded before the
-            // first set and again between every one of them.
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    isCalculatingPlates = true
-                } label: {
-                    StackedActionLabel("Plates", symbol: "dumbbell.fill")
-                }
-            }
-
             if workouts.live == nil, plans.hasPlan {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -93,6 +83,16 @@ public struct WorkoutView: View {
                         StackedActionLabel("Week", symbol: "slider.horizontal.3")
                     }
                     .accessibilityLabel("Edit my week")
+                }
+            }
+
+            // Last, and always there, live session or not: the bar is loaded before the
+            // first set and again between every one of them.
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isCalculatingPlates = true
+                } label: {
+                    StackedActionLabel("Plates", symbol: "dumbbell.fill")
                 }
             }
         }

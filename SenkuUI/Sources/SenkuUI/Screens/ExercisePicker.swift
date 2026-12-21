@@ -358,6 +358,7 @@ public struct ExercisePicker: View {
         } label: {
             VStack(spacing: 3) {
                 GroupGlyph(group: candidate, size: diameter * 0.62)
+                    .heartbeat(candidate == .cardio)
                     .frame(width: diameter, height: diameter)
                     .background(candidate.tint.opacity(0.12), in: .circle)
 
@@ -494,6 +495,32 @@ public struct ExercisePicker: View {
 
 /// What the ⓘ shows: how it is done, and what it trains.
 /// The two ways of choosing a group: the ring of discs, or the body.
+/// A slow resting pulse, lub-dub then a pause, for cardio's heart.
+private struct Heartbeat: ViewModifier {
+    let isOn: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if isOn && !reduceMotion {
+            content.keyframeAnimator(initialValue: 1.0, repeating: true) { view, scale in
+                view.scaleEffect(scale)
+            } keyframes: { _ in
+                CubicKeyframe(1.12, duration: 0.14)
+                CubicKeyframe(1.0, duration: 0.16)
+                CubicKeyframe(1.08, duration: 0.12)
+                CubicKeyframe(1.0, duration: 0.28)
+                LinearKeyframe(1.0, duration: 0.8)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private extension View {
+    func heartbeat(_ isOn: Bool) -> some View { modifier(Heartbeat(isOn: isOn)) }
+}
+
 enum GroupPickerStyle: String, CaseIterable, Identifiable {
     // Body first: it is the default, and the switch lists it first.
     case body

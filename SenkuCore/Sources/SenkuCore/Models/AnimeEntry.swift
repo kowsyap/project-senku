@@ -20,7 +20,7 @@ public enum AnimeStatus: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .pending: "Pending"
         case .planned: "Planned"
-        case .airing: "Airing"
+        case .airing: "Watching"
         case .watched: "Watched"
         case .completed: "Completed"
         case .dropped: "Dropped"

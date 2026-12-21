@@ -18,8 +18,15 @@ public struct AnimeView: View {
     @State private var search = ""
     /// Opens on All, which is the catalogue: the shelves are the front page.
     @State private var status: AnimeStatus?
+    /// The widest pill could be, "Completed 999"; every pill is this wide.
+    @State private var pillWidth: CGFloat = 0
+    /// The room the sign gives the pills.
+    @State private var pillRoom: CGFloat = 0
     @State private var sort: AnimeSort = .status
     @State private var reversed = false
+    @State private var isSorting = false
+    /// A plain list instead of genre shelves, kept across launches.
+    @AppStorage("senku.watchlist.listView.v1", store: SenkuStorage.shared) private var prefersList = false
     @State private var editing: AnimeEntry?
     @State private var isAdding = false
     @State private var isAdjusting = false
@@ -162,11 +169,10 @@ public struct AnimeView: View {
         }
     }
 
-    /// "All", not searching, and something to show: the list becomes shelves,
-    /// one per genre, covers side by side. A search, or a single status, is
-    /// looking for something in particular, and reads better as a list.
+    /// Gallery or list, as picked in the sort panel, for every filter and
+    /// search alike: shelves by genre, or a plain list.
     private var isCatalogue: Bool {
-        status == nil && search.trimmingCharacters(in: .whitespaces).isEmpty && !shown.isEmpty
+        !prefersList && !shown.isEmpty
     }
 
     /// One shelf per genre, the fullest first. A title sits on every shelf its
@@ -223,40 +229,78 @@ public struct AnimeView: View {
     /// typed until it was a scrolling wall of them. Searching finds a genre in
     /// one gesture; a permanent pill for each is a filter you pay for on every
     /// visit whether or not you use it.
-    /// Centred on the sign while they fit; scrolling sideways once they don't.
+    /// All one width, room for a three-digit count. Centred while they fit;
+    /// past that, as many whole pills as fit, scrolling a pill at a time so
+    /// none is ever cut at the edge.
     private var filterPills: some View {
-        ViewThatFits(in: .horizontal) {
-            pillRow
-                .frame(maxWidth: .infinity)
-            ScrollView(.horizontal, showsIndicators: false) {
-                pillRow
-            }
-        }
-    }
+        let spacing: CGFloat = 6
+        let pills = pillItems
+        // A long name may shrink a little, to `shrink` of its size, if that
+        // makes room for one more pill across.
+        let shrink: CGFloat = 0.8
+        let fit = pillWidth > 0 ? max(1, Int((pillRoom + spacing) / (pillWidth * shrink + spacing))) : pills.count
+        let across = min(pills.count, fit)
+        let width = min(pillWidth, (pillRoom - CGFloat(across - 1) * spacing) / CGFloat(across))
 
-    private var pillRow: some View {
-        HStack(spacing: 6) {
-            chip("All \(store.count(on: current?.id))", isOn: status == nil) {
-                status = nil
-            }
-
-            // Only statuses with something in them: a "Dropped 0" pill
-            // is a tap to an empty list. The chosen one stays even at
-            // zero, so it can still be tapped off.
-            ForEach(AnimeStatus.allCases.filter {
-                $0 == status || store.count($0, on: current?.id) > 0
-            }) { candidate in
-                chip(
-                    "\(candidate.title) \(store.count(candidate, on: current?.id))",
-                    isOn: status == candidate,
-                    tint: tint(for: candidate)
-                ) {
-                    status = status == candidate ? nil : candidate
+        return ZStack {
+            // Measures the widest a pill could be, without showing.
+            ZStack {
+                ForEach(["All"] + AnimeStatus.allCases.map(\.title), id: \.self) { title in
+                    chipText(title, count: "999").fixedSize()
                 }
+            }
+            .hidden()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
+
+            if pills.count <= fit {
+                HStack(spacing: spacing) {
+                    ForEach(pills) { chip($0, width: width) }
+                }
+            } else {
+                // Exactly `fit` fill the row, snapped a pill at a time: the
+                // row always ends on a whole pill.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: spacing) {
+                        ForEach(pills) { chip($0, width: width) }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.viewAligned)
             }
         }
         .padding(.vertical, 2)
-        .fixedSize()
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillRoom = $0 }
+    }
+
+    private struct Pill: Identifiable {
+        let id: String
+        let title: String
+        let count: Int
+        let isOn: Bool
+        let tint: Color
+        let action: () -> Void
+    }
+
+    private var pillItems: [Pill] {
+        var pills = [Pill(
+            id: "all", title: "All", count: store.count(on: current?.id), isOn: status == nil,
+            tint: Senku.Palette.protein
+        ) { status = nil }]
+
+        // Only statuses with something in them: a "Dropped 0" pill is a tap
+        // to an empty list. The chosen one stays even at zero, so it can still
+        // be tapped off.
+        for candidate in AnimeStatus.allCases where candidate == status || store.count(candidate, on: current?.id) > 0 {
+            pills.append(Pill(
+                id: candidate.rawValue,
+                title: candidate.title,
+                count: store.count(candidate, on: current?.id),
+                isOn: status == candidate,
+                tint: tint(for: candidate)
+            ) { status = status == candidate ? nil : candidate })
+        }
+        return pills
     }
 
     /// Search, with sort beside it.
@@ -334,19 +378,23 @@ public struct AnimeView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func chip(
-        _ label: String,
-        isOn: Bool,
-        tint: Color = Senku.Palette.protein,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(tint.opacity(isOn ? 0.25 : 0.10), in: .capsule)
-                .foregroundStyle(isOn ? tint : Color.secondary)
+    /// One line, "Watching 12", small enough for four across.
+    private func chipText(_ title: String, count: String) -> some View {
+        Text("\(title) \(count)")
+            .font(.caption2.weight(.semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+    }
+
+    private func chip(_ pill: Pill, width: CGFloat) -> some View {
+        Button(action: pill.action) {
+            chipText(pill.title, count: "\(pill.count)")
+                .frame(width: width)
+                .background(pill.tint.opacity(pill.isOn ? 0.25 : 0.10), in: .capsule)
+                .foregroundStyle(pill.isOn ? pill.tint : Color.secondary)
         }
         .buttonStyle(.plain)
     }
@@ -387,31 +435,106 @@ public struct AnimeView: View {
         .contentShape(Rectangle())
     }
 
+    /// A small popover: a row of quick switches, then the sort fields.
     private var sortMenu: some View {
-        Menu {
-            Picker("Sort", selection: $sort) {
-                ForEach(AnimeSort.allCases) { option in
-                    Text(option.title).tag(option)
-                }
-            }
-
-            Divider()
-
-            // Direction as its own switch rather than by tapping the chosen
-            // field again: a `Picker` cannot tell you that the current
-            // selection was picked a second time, so "press it twice to
-            // reverse" is a gesture that silently does nothing.
-            Toggle(isOn: $reversed) {
-                Label("Reverse order", systemImage: "arrow.up.arrow.down")
-            }
-        } label: {
-            Image(systemName: "arrow.up.arrow.down")
+        Button { isSorting = true } label: {
+            Image(systemName: "line.3.horizontal.decrease")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Senku.Palette.protein)
                 .frame(width: 36, height: 36)
                 .background(Senku.Palette.protein.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .accessibilityLabel("Sort")
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sort and view")
+        .popover(isPresented: $isSorting, arrowEdge: .top) {
+            sortPanel
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var sortPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                // Direction as its own switch: picking the chosen field again
+                // is a gesture nobody would guess.
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { reversed.toggle() }
+                } label: {
+                    // Both ways shown, the one in use lit.
+                    HStack(spacing: 6) {
+                        orderArrow(false, isOn: !reversed)
+                        orderArrow(true, isOn: reversed)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(reversed ? "Reversed order" : "Normal order")
+
+                quickSwitch(
+                    prefersList ? "list.bullet" : "square.grid.2x2",
+                    label: prefersList ? "List" : "Gallery",
+                    isOn: prefersList
+                ) { prefersList.toggle() }
+
+            }
+
+            Divider()
+
+            VStack(spacing: 0) {
+                ForEach(AnimeSort.allCases) { option in
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) { sort = option }
+                    } label: {
+                        HStack {
+                            Text(option.title)
+                            Spacer(minLength: 12)
+                            if sort == option {
+                                Image(systemName: "checkmark")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(Senku.Palette.protein)
+                            }
+                        }
+                        .font(.subheadline)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 7)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(sort == option ? .isSelected : [])
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 210)
+    }
+
+    private func orderArrow(_ isUp: Bool, isOn: Bool) -> some View {
+        HalfArrow(isUp: isUp)
+            .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .foregroundStyle(isOn ? Senku.Palette.protein : Color.secondary.opacity(0.4))
+            .frame(width: 7, height: 16)
+            .scaleEffect(isOn ? 1.12 : 0.92)
+            .offset(y: isOn ? (isUp ? -1.5 : 1.5) : 0)
+    }
+
+    private func quickSwitch(_ symbol: String, label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { action() }
+        } label: {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .foregroundStyle(isOn ? Senku.Palette.protein : Color.primary)
+                .background(
+                    (isOn ? Senku.Palette.protein.opacity(0.18) : Color.secondary.opacity(0.12)),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private func tint(for status: AnimeStatus) -> Color {
@@ -1375,9 +1498,14 @@ struct HangingSign<Content: View>: View {
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(CardFill.colour, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .shadow(color: .black.opacity(0.08), radius: 6, y: 4)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 8)
                     .rotationEffect(.degrees(angle), anchor: .top)
                     .offset(x: drift)
+                    // Narrower than the card above and clear of the row's
+                    // edges, so a corner swinging down or out is never cut off
+                    // by the list, and it reads as hanging in front.
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 18)
             }
             .overlay(alignment: .top) {
                 ropes(angle: angle, drift: drift)
@@ -1485,4 +1613,25 @@ private struct ShelfDrift: ViewModifier {
             }
     }
 }
+/// An arrow with a head on one side only, as in a sort icon. Down sits on the
+/// left and up on the right, each barb pointing outwards.
+private struct HalfArrow: Shape {
+    let isUp: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let head = rect.width
+        if isUp {
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.minX + head, y: rect.minY + head))
+        } else {
+            path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.maxX - head, y: rect.maxY - head))
+        }
+        return path
+    }
+}
+
 #endif

@@ -2,6 +2,7 @@
 // Built by tools/launcher/build.sh, which bakes in the repository path.
 import AppKit
 import SwiftUI
+import UserNotifications
 
 struct Job: Identifiable {
   let id: String
@@ -51,6 +52,8 @@ final class Runner: ObservableObject {
         self.running = nil
         self.process = nil
         NSApp.requestUserAttention(.informationalRequest)
+        Notifier.post(title: ok ? "✅ \(name) done" : "❌ \(name) failed",
+                      body: ok ? "Took \(secs)s." : Notifier.reason(in: self.output))
       }
     }
     output = "$ \(task.command)\n"
@@ -65,6 +68,42 @@ final class Runner: ObservableObject {
   }
 
   func stop() { process?.terminate() }
+}
+
+// Posts a banner when a task ends, even while the launcher is in front.
+final class Notifier: NSObject, UNUserNotificationCenterDelegate {
+  static let shared = Notifier()
+
+  static func setUp() {
+    let c = UNUserNotificationCenter.current()
+    c.delegate = shared
+    c.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+  }
+
+  static func post(title: String, body: String) {
+    let n = UNMutableNotificationContent()
+    n.title = title
+    n.body = body
+    n.sound = .default
+    UNUserNotificationCenter.current().add(
+      UNNotificationRequest(identifier: UUID().uuidString, content: n, trigger: nil))
+  }
+
+  /// The first error in the output, without the file path in front; else its last line.
+  static func reason(in output: String) -> String {
+    let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    if let e = lines.first(where: { $0.contains("error:") }) {
+      var text = String(e[e.range(of: "error:")!.upperBound...]).trimmingCharacters(in: .whitespaces)
+      if let r = text.range(of: " (in target") { text = String(text[..<r.lowerBound]) }
+      return text
+    }
+    return lines.last(where: { !$0.isEmpty }) ?? "See the output for details."
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                              withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+    done([.banner, .sound])
+  }
 }
 
 func onMain(_ body: @escaping @MainActor () -> Void) {
@@ -123,6 +162,8 @@ struct ContentView: View {
 
 @main
 struct LauncherApp: App {
+  init() { Notifier.setUp() }
+
   var body: some Scene {
     WindowGroup("Senku") { ContentView() }
       .windowResizability(.contentMinSize)

@@ -118,15 +118,15 @@ public struct WeightLogView: View {
         .toolbar {
             #if !os(watchOS)
             ToolbarItem(placement: .primaryAction) {
-                Button { isShowingSettings = true } label: {
-                    StackedActionLabel("Adjust", symbol: "slider.horizontal.3")
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
                 Button { isShowingHistory = true } label: {
                     StackedActionLabel("History", symbol: "clock.arrow.circlepath")
                 }
                 .disabled(store.weighIns.isEmpty)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { isShowingSettings = true } label: {
+                    StackedActionLabel("Adjust", symbol: "slider.horizontal.3")
+                }
             }
             #endif
             ToolbarItem(placement: .primaryAction) {
