@@ -49,6 +49,8 @@ public final class ProfileSync: NSObject, WCSessionDelegate, @unchecked Sendable
     private static let drinkKey = "senku.waterDrink"
     private static let intakeKey = "senku.intakeSummary"
     private static let mealKey = "senku.intakeMeal"
+    private static let duesKey = "senku.duesSummary"
+    private static let spendKey = "senku.spendSummary"
 
     /// Called on the main actor with whatever the counterpart last had:
     /// a profile, or nil where it has none.
@@ -83,6 +85,14 @@ public final class ProfileSync: NSObject, WCSessionDelegate, @unchecked Sendable
     private var onMeal: (@MainActor (IntakeEntry) -> Void)?
 
     private var latestIntake: IntakeSummary?
+
+    /// Dues and this month's spending, for the watch's read-only pages. Held
+    /// as encoded data, where empty means "that extra is not added" — so the
+    /// watch can drop its page — and nil means nothing has been said yet.
+    private var latestDues: Data?
+    private var latestSpend: Data?
+    private var onDuesSummary: (@MainActor (DuesSummary?) -> Void)?
+    private var onSpendSummary: (@MainActor (SpendSummary?) -> Void)?
 
     /// Phone side: how to answer "send me what you have".
     ///
@@ -154,6 +164,27 @@ public final class ProfileSync: NSObject, WCSessionDelegate, @unchecked Sendable
         let waiting = undeliveredDrinks
         undeliveredDrinks = []
         waiting.forEach(handler)
+    }
+
+    /// Watch side: the phone's dues, or nil once Dues is taken out.
+    @MainActor
+    public func onDuesSummaryReceived(_ handler: @escaping @MainActor (DuesSummary?) -> Void) {
+        onDuesSummary = handler
+    }
+
+    /// Watch side: this month's spending, or nil once Expenses is taken out.
+    @MainActor
+    public func onSpendSummaryReceived(_ handler: @escaping @MainActor (SpendSummary?) -> Void) {
+        onSpendSummary = handler
+    }
+
+    /// Phone → watch, in the shared context. Nil says the extra is out.
+    public func send(dues summary: DuesSummary?) {
+        latestDues = summary.flatMap { try? JSONEncoder().encode($0) } ?? Data()
+    }
+
+    public func send(spend summary: SpendSummary?) {
+        latestSpend = summary.flatMap { try? JSONEncoder().encode($0) } ?? Data()
     }
 
     /// Phone side: what to publish when the watch asks for a refresh.
@@ -327,6 +358,9 @@ public final class ProfileSync: NSObject, WCSessionDelegate, @unchecked Sendable
             context[Self.intakeKey] = data
         }
 
+        if let latestDues { context[Self.duesKey] = latestDues }
+        if let latestSpend { context[Self.spendKey] = latestSpend }
+
         // Throws only when the payload is not property-list encodable, which
         // `Data` always is, or when the session is not activated, which is
         // checked above. Nothing useful to do with the error either way.
@@ -438,6 +472,16 @@ public final class ProfileSync: NSObject, WCSessionDelegate, @unchecked Sendable
             Task { @MainActor [onIntakeSummary] in
                 onIntakeSummary?(summary)
             }
+        }
+
+        if let data = context[Self.duesKey] as? Data {
+            let summary = data.isEmpty ? nil : try? JSONDecoder().decode(DuesSummary.self, from: data)
+            Task { @MainActor [onDuesSummary] in onDuesSummary?(summary) }
+        }
+
+        if let data = context[Self.spendKey] as? Data {
+            let summary = data.isEmpty ? nil : try? JSONDecoder().decode(SpendSummary.self, from: data)
+            Task { @MainActor [onSpendSummary] in onSpendSummary?(summary) }
         }
 
         guard let data = context[Self.profileKey] as? Data else { return }

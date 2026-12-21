@@ -17,33 +17,45 @@ struct WeightHistoryView: View {
 
     var body: some View {
         List {
-            ForEach(store.weighIns) { weighIn in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(weighIn.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.subheadline)
-                        if let note = weighIn.note, !note.isEmpty {
-                            Text(note)
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+            Group {
+                ForEach(store.weighIns) { weighIn in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(weighIn.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.subheadline)
+                            if let note = weighIn.note, !note.isEmpty {
+                                Text(note)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
+
+                        Spacer(minLength: 8)
+
+                        if hasPhotos(weighIn) {
+                            Image(systemName: "camera.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Has photos")
+                        }
+
+                        Text(Display.mass(weighIn.weightKG, in: unitSystem))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
                     }
-
-                    Spacer(minLength: 8)
-
-                    Text(Display.mass(weighIn.weightKG, in: unitSystem))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                }
-                .swipeActions {
-                    Button(role: .destructive) {
-                        deleting = weighIn
-                    } label: {
-                        Label("Delete", systemImage: "trash")
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            deleting = weighIn
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
                     }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("\(store.weighIns.count) Weigh-Ins")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -54,13 +66,22 @@ struct WeightHistoryView: View {
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
         ) {
             Button("Delete", role: .destructive) {
-                if let deleting { store.delete(deleting) }
+                if let deleting {
+                    store.delete(deleting)
+                    ProgressPhotoStore.shared.deletePhotos(of: deleting.id)
+                }
                 deleting = nil
             }
             Button("Keep", role: .cancel) { deleting = nil }
         } message: {
-            Text("The trend and your maintenance estimate are worked out from every reading, so removing one changes both.")
+            Text(deleting.map(hasPhotos) == true
+                ? "Its photos are deleted too, and the trend and maintenance estimate change."
+                : "The trend and your maintenance estimate are worked out from every reading, so removing one changes both.")
         }
+    }
+
+    private func hasPhotos(_ weighIn: WeighIn) -> Bool {
+        !ProgressPhotoStore.shared.album.photos(of: weighIn.id).isEmpty
     }
 }
 

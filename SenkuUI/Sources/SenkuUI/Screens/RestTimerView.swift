@@ -137,7 +137,7 @@ public struct RestTimerView: View {
             ScrollView { content }
             #endif
         }
-        .background(.background)
+        .pageBackground()
         .onReceive(NotificationCenter.default.publisher(for: RestDeepLink.didStart)) { _ in
             // A rest started, extended or ended from outside this screen — a
             // logged set, a widget, the Live Activity's End button.
@@ -396,7 +396,7 @@ public struct RestTimerView: View {
             // the system refused. Either way the taps happened and the sound
             // did not, and saying so is better than a rest that looks broken.
             Label(
-                landing.heldSession ? "Muted — tapped only" : "Muted, no session",
+                landing.heldSession ? "Muted, tapped only" : "Muted, no session",
                 systemImage: "speaker.slash.fill"
             )
             .font(.system(size: 11, weight: .semibold))

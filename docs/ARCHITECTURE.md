@@ -81,6 +81,13 @@ and `WeightLogStore`; all three are also re-read when the app comes forward.
 Where positions are involved — a list's swipe-to-delete — they are resolved to
 identifiers before re-reading, since a concurrent write shifts rows.
 
+**Progress photos are files, not defaults.** `ProgressPhotoStore` keeps HEIC
+files and a `photos.json` index in the app's own Application Support folder
+(not the App Group: no widget or watch shows them). Each photo carries its
+weigh-in's date and weight. They are never written to the Photos library and
+are left out of the JSON backup; Weight ▸ Evolution exports them as files, and the
+hard reset deletes the folder.
+
 ## Synchronisation
 
 ```
@@ -117,6 +124,29 @@ it and a delete removes it, and writes only categories switched on in Settings
 and only entries logged since they were. Restores and sample data never reach
 Health. A workout is written once, from its summary's Done.
 
+**Dues keep their days at noon.** A saved date is a moment, and which day it
+falls on depends on where the phone is: midnight on the 5th in Chicago is the
+4th in Los Angeles. `DueItem` stores its first date, last paid and history at noon,
+which stays on its day anywhere within eleven hours, and moves items saved
+before on load (`moveDaysToNoon`).
+
+**Dues write to Expenses.** `DueDateStore.expenses`, set by the Dues screen when
+Expenses is added, receives a `MoneyEntry` for each payment whose category is a
+spend (`DueItem.expenseCategory`: never Credit Card). The completion keeps the
+entry's id, so undoing a payment — from any of the three places that can —
+removes the spend with it.
+
+## Backup and sample
+
+`SenkuImportDocument` is the one file format: a backup, a hand-written file and
+an AI's plan are all it. `docs/import-example.json` is the full format, one of
+everything; `ImportExampleTests` imports it whole and checks every key is one
+the decoder reads and none is missing. The app carries a copy as the data
+menu's *Sample file* (`SampleFile`), held to the same bytes by a test.
+
+A restore that brings settings rebuilds the screens; its summary is raised
+after the rebuild, not with it, or it is dropped.
+
 ## Plan import
 
 A plan file goes through the same importer as a backup, trimmed to its plan and
@@ -129,17 +159,25 @@ against throwaway stores seeded with the person's own exercises, and the week it
 leaves behind is what the preview draws (`PlanImportPreview`). It cannot
 promise a different week from the one Replace makes.
 
-The converters are built on the phone (`PlanConverter`): the prompt and the
-skill's exercise list are generated from the bundled catalogue plus the
-person's own exercises, and the skill is zipped from `PlanSkill/`, a copy of
-`skills/senku-plan` kept by `senku_plan.py sync`. Tests hold the copy, the
-generated list and the prompt to the repository's bytes.
+The prompts are built on the phone (`PlanConverter`): one to make a plan, one
+to convert one, each with the exercise list generated from the bundled
+catalogue plus the person's own exercises, and the make prompt with what the
+profile says about them on top. They are built from `PlanSkill/`, a copy of
+`skills/senku-plan` kept by `senku_plan.py sync`; tests hold the copy, the list
+and both prompts to the repository's bytes. The skill itself is published to
+its own repository and linked, not zipped by the app. Plan files carry
+`catalogueVersion` (the catalogue's `version`, a hash of its ids) so the
+preview can say a file came from an older exercise list.
 
 ## Network
 
-None by default. The exceptions are each the person's choice: Gemini reading a
-food photo or label (opt-in, with their own key), anime posters loaded from the
-addresses they add, and links they tap. Everything else — HealthKit,
+Little by default. Exercise pictures are fetched from RepDB's free tier
+(`exercise-dataset.com`) the first time an exercise is opened, and kept in the
+caches folder — `ExerciseMedia.json` holds only the paths, never the images,
+since their licence allows in-app use with a credit but not redistribution.
+The other exceptions are each the person's choice: Gemini reading a food photo
+or label (opt-in, with their own key), anime posters loaded from the addresses
+they add, and links they tap. Everything else — HealthKit,
 WatchConnectivity, widgets — stays on the device.
 
 ## Notifications
@@ -152,7 +190,7 @@ once, in `NotificationBudget`, and a test sums it:
 | Water reminders | up to 12 |
 | Rest timer | 2, only while a rest runs |
 | Weigh-in reminder | 7 one-shots, a day already weighed left out |
-| Creatine reminder | 1 repeating |
+| Creatine reminder | 1 repeating, re-booked on return so its wording follows updates |
 | Due dates | up to 36 one-shots |
 | Reserve | 6 |
 
@@ -164,7 +202,10 @@ actions to run in the background.
 
 The phone does not use `TabView`. Screens sit in a floating glass bar the user
 drags a finger along; the remainder live under an overflow destination, and the
-selection and order are user-configurable (`TabLayout`, `TabBarEditor`).
+selection and order are user-configurable (`TabLayout`, `TabBarEditor`). The
+calculators (`Tab.staysInMore`) are never offered for the bar. `TabLayout` lays
+the bar out from the saved choice each time it is measured, so a narrow window
+trims it for as long as it is narrow without the trim being saved.
 
 Pages stay mounted, so returning to a tab restores its state. Screens that act
 on appearing read the `senkuScreenIsVisible` environment value and wait until
@@ -174,10 +215,10 @@ they are on display (S5-R4).
 
 | Suite | Runs on | Covers |
 | --- | --- | --- |
-| `SenkuCore/Tests` | host, `swift test` | calculations and model rules — 241 tests |
-| `SenkuUI/Tests` | host, `swift test` | stores, importer, plan import and preview, the skill's copy, body map, plate maths, tab layout, sample data — 209 tests |
+| `SenkuCore/Tests` | host, `swift test` | calculations and model rules — 285 tests |
+| `SenkuUI/Tests` | host, `swift test` | stores, importer, the example file, plan import and preview, the skill's copy, dues to expenses, money export, body map, plate maths, tab layout, sample data — 284 tests |
 | `Senku/SenkuTests` | simulator | bundle resources, App Group access |
-| `Senku/SenkuUITests` | simulator | launch, rest timer, calculator, Import a Plan; the README screenshots, on request |
+| `Senku/SenkuUITests` | simulator | launch, rest timer, calculator, Plan Builder, the example file imported and every page it fills; the README screenshots, on request |
 
 ## Conventions
 
@@ -201,4 +242,4 @@ they are on display (S5-R4).
 | A6 | PDF drawn with Core Text and Core Graphics | Real pagination and vector charts |
 | A7 | Apple Health reconciled by difference, write-only | Edits and deletes follow; nothing read back competes with the app's own record |
 | A8 | The plan preview is a dry run of the importer | One implementation, so the preview cannot disagree with the import |
-| A9 | The skill mirrored into the app, held by tests | The app hands out exactly the skill in the repository, with its own catalogue |
+| A9 | The skill mirrored into the app, held by tests, and published on its own | The app's prompts match the skill exactly; the skill has a stable download for any AI |

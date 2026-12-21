@@ -22,7 +22,6 @@ import SenkuCore
         lazy var water = WaterStore(defaults: suite)
         lazy var intake = IntakeStore(defaults: suite)
         lazy var dues = DueDateStore(defaults: suite)
-        lazy var watchlist = WatchlistName(defaults: suite)
 
         mutating func backup() throws -> SenkuImportDocument {
             let document = SenkuImportDocument.snapshot(
@@ -30,7 +29,7 @@ import SenkuCore
                 library: library, plans: plans, workouts: workouts,
                 cardioRecords: cardioRecords, cardioPlans: cardioPlans,
                 anime: anime, water: water, intake: intake,
-                dueDates: dues, watchlist: watchlist, settingsFrom: suite
+                dueDates: dues, settingsFrom: suite
             )
             // Through the file format, not just the in-memory value.
             return try SenkuImportDocument.decode(try document.encoded())
@@ -43,7 +42,7 @@ import SenkuCore
                 library: library, plans: plans, workouts: workouts,
                 cardioRecords: cardioRecords, cardioPlans: cardioPlans,
                 anime: anime, water: water, intake: intake,
-                dueDates: dues, watchlist: watchlist, settingsTo: suite
+                dueDates: dues, settingsTo: suite
             )
         }
     }
@@ -104,22 +103,18 @@ import SenkuCore
         #expect(new.library.custom.first { $0.name == "Gripper" }?.isTimed == false)
     }
 
-    @Test func theWatchlistNameComesBack() throws {
+    @Test func watchlistScreensComeBackWithWhatIsOnThem() throws {
         var old = Device()
-        old.watchlist.name = "K-dramas"
+        let hollywood = try #require(old.anime.addScreen("Hollywood"))
+        let marvel = try #require(old.anime.addScreen("Marvel"))
+        old.anime.save(AnimeEntry(title: "Iron Man", isMovie: true, screens: [hollywood.id, marvel.id]))
 
         var new = Device()
         new.restore(try old.backup())
 
-        #expect(new.watchlist.title == "K-dramas")
-    }
-
-    /// A backup from before the name existed leaves the current one alone.
-    @Test func anOlderBackupKeepsTheCurrentName() throws {
-        var new = Device()
-        new.watchlist.name = "Anime"
-        new.restore(SenkuImportDocument())
-        #expect(new.watchlist.title == "Anime")
+        #expect(new.anime.screens.map(\.name) == ["Hollywood", "Marvel"])
+        #expect(new.anime.list(screen: marvel.id).map(\.title) == ["Iron Man"])
+        #expect(new.anime.list(screen: hollywood.id).map(\.title) == ["Iron Man"])
     }
 
     @Test func settingsComeBack() throws {
@@ -164,5 +159,47 @@ import SenkuCore
         let selection = try JSONDecoder().decode(ReportSelection.self, from: Data(old.utf8))
         #expect(selection.water == false)
         #expect(selection.dues == true)
+        #expect(selection.report == false)
+    }
+
+    /// The report is off until switched on, and its sections count for
+    /// nothing while it is: only the backup can make an export.
+    @Test func theReportIsOffUntilAskedFor() {
+        var selection = ReportSelection()
+        #expect(!selection.report)
+        #expect(!selection.producesNothing)
+
+        selection.backup = false
+        #expect(selection.producesNothing)
+
+        selection.setReport(true)
+        #expect(!selection.producesNothing)
+        #expect(selection.weight && selection.charts)
+
+        selection.setReport(false)
+        #expect(!selection.weight && !selection.charts)
+        #expect(selection.producesNothing)
+    }
+}
+
+@Suite struct SettingsNumberTests {
+    @Test func numbersAndSwitchesKeepTheirKind() throws {
+        let old = UserDefaults(suiteName: "SettingsNumberTests.old.\(UUID().uuidString)")!
+        let new = UserDefaults(suiteName: "SettingsNumberTests.new.\(UUID().uuidString)")!
+        old.set(4, forKey: "senku.dayBoundary.v1")
+        old.set(150.0, forKey: "senku.restTimer.lastDuration.v1")
+        old.set("arise", forKey: "senku.prAnimation.v1")
+        old.set(true, forKey: "senku.weightReminder.v1")
+
+        let backup = SettingsBackup.capture(from: old)
+        #expect(backup.values["senku.dayBoundary.v1"] == .number(4))
+        #expect(backup.values["senku.weightReminder.v1"] == .bool(true))
+
+        let decoded = try JSONDecoder().decode(SettingsBackup.self, from: JSONEncoder().encode(backup))
+        decoded.apply(to: new)
+        #expect(new.integer(forKey: "senku.dayBoundary.v1") == 4)
+        #expect(new.double(forKey: "senku.restTimer.lastDuration.v1") == 150)
+        #expect(new.string(forKey: "senku.prAnimation.v1") == "arise")
+        #expect(new.bool(forKey: "senku.weightReminder.v1"))
     }
 }

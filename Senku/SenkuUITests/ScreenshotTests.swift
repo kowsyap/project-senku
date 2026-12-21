@@ -87,7 +87,7 @@ final class ScreenshotTests: XCTestCase {
         if info.waitForExistence(timeout: 3) {
             info.tap()
             shoot("exercise-info")
-            app.buttons["Done"].firstMatch.tap()
+            app.buttons["Close"].firstMatch.tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
         // The card reads as one element, so it is tapped beside its info
@@ -104,11 +104,11 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
-        // Import a Plan, from the Week page.
+        // Plan Builder, from the Week page.
         app = launch()
         app.open("Workout")
         app.buttons["Edit my week"].tap()
-        let row = app.buttons["Import a plan"]
+        let row = app.buttons["Plan Builder"]
         if reveal(row, in: app) {
             row.tap()
             shoot("import")
@@ -153,7 +153,7 @@ final class ScreenshotTests: XCTestCase {
         let app = launch()
         app.open("Workout")
         let day = button(containing: "Upper B", in: app)
-        if day.waitForExistence(timeout: 3) { day.tap() }
+        if day.waitForExistence(timeout: 3) { day.tap(); app.buttons["Start Upper B"].tap() }
         let pullUp = button(containing: "Pull-Up", in: app)
         if reveal(pullUp, in: app) {
             pullUp.tap()

@@ -10,6 +10,19 @@ public enum DueRepeat: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
+    /// The longest step before the next unit up says it better: every six
+    /// days, then weekly; three weeks, then monthly; eleven months, then
+    /// yearly. Yearly has no step — every two years is rare enough to be a
+    /// one-off you add again.
+    public var maxEvery: Int {
+        switch self {
+        case .never, .years: 1
+        case .days: 6
+        case .weeks: 3
+        case .months: 11
+        }
+    }
+
     var component: Calendar.Component? {
         switch self {
         case .never: nil
@@ -56,6 +69,10 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
     /// Free text — "Bills", "Subscriptions", "Studies" — so the list groups
     /// the way you think rather than the way the app guessed.
     public var category: String
+    /// For a category of your own, whether paying it is logged in Expenses.
+    /// The defaults decide for themselves: a loan or a utility always is, a
+    /// card bill never.
+    public var logsExpense: Bool
     public var amount: Double?
     public var note: String
 
@@ -79,15 +96,44 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
 
     public var createdAt: Date
 
+    /// Saved with its days at noon — see `noon(of:)`. Missing from items saved
+    /// before, which is how they are found and moved on load.
+    private var daysAtNoon = true
+
     /// The one earlier reminder you can add to "on the day": a day, three, or a
     /// week ahead. One, not several — two warnings for the same bill is one
     /// more than anybody reads.
     public static let earlyReminderChoices = [1, 3, 7]
 
+    /// The categories offered before any of your own.
+    public static let defaultCategories = ["Credit Card", "Loan", "Utilities"]
+
+    /// The Expenses category a payment of this goes into: a loan under Loan /
+    /// EMI, a utility under Utilities, one of your own under its own name if
+    /// you have it logged. Never a card bill — what was bought on the card is
+    /// the spending, and logging the bill as well would count it twice — and
+    /// never one with no category, which has nowhere to go.
+    public var expenseCategory: String? {
+        let name = category.trimmingCharacters(in: .whitespaces)
+        switch name.lowercased() {
+        case "", "credit card": return nil
+        case "loan": return "Loan / EMI"
+        case "utilities": return "Utilities"
+        default: return logsExpense ? name : nil
+        }
+    }
+
+    /// A category you typed, not one of the defaults.
+    public var hasCustomCategory: Bool {
+        let name = category.trimmingCharacters(in: .whitespaces)
+        return !name.isEmpty && !Self.defaultCategories.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
     public init(
         id: UUID = UUID(),
         title: String,
         category: String = "",
+        logsExpense: Bool = true,
         amount: Double? = nil,
         note: String = "",
         firstDue: Date,
@@ -102,6 +148,7 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
         self.id = id
         self.title = title
         self.category = category
+        self.logsExpense = logsExpense
         self.amount = amount
         self.note = note
         self.firstDue = firstDue
@@ -112,6 +159,7 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
         self.doneThrough = doneThrough
         self.history = history
         self.createdAt = createdAt
+        tidyRepeat()
     }
 
     /// Items saved before the history existed come back with an empty one.
@@ -120,6 +168,7 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
         id = try container.decode(UUID.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
         category = try container.decodeIfPresent(String.self, forKey: .category) ?? ""
+        logsExpense = try container.decodeIfPresent(Bool.self, forKey: .logsExpense) ?? true
         amount = try container.decodeIfPresent(Double.self, forKey: .amount)
         note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
         firstDue = try container.decode(Date.self, forKey: .firstDue)
@@ -130,6 +179,104 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
         doneThrough = try container.decodeIfPresent(Date.self, forKey: .doneThrough)
         history = try container.decodeIfPresent([DueCompletion].self, forKey: .history) ?? []
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? .now
+        if try container.decodeIfPresent(Bool.self, forKey: .daysAtNoon) != true {
+            moveDaysToNoon(calendar: .current)
+        }
+        tidyRepeat()
+    }
+
+    // MARK: - Days that survive a change of time zone
+
+    /// Noon on `date`'s day.
+    ///
+    /// Every day an item keeps — its first date, the last one ticked off, each
+    /// one in the history — is kept at noon, not midnight. A saved date is a
+    /// moment, and which day a moment falls on depends on where the phone is:
+    /// midnight on the 5th in Chicago is still the 4th in Los Angeles, which
+    /// reopened a bill ticked off on the 5th. Noon is the same day anywhere
+    /// within eleven hours of where it was saved.
+    public static func noon(of date: Date, calendar: Calendar = .current) -> Date {
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        return calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12)) ?? date
+    }
+
+    /// Moves an item saved before days were kept at noon: its done dates are
+    /// midnights wherever they were ticked, and its first date is whatever time
+    /// of day it was picked.
+    mutating func moveDaysToNoon(calendar: Calendar) {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+
+        // A midnight anywhere from UTC−11 to UTC+11 is under twelve hours from
+        // the UTC midnight of its own date, so that is the date it meant.
+        func day(ofMidnight date: Date) -> DateComponents {
+            utc.dateComponents([.year, .month, .day], from: date.addingTimeInterval(12 * 3600))
+        }
+        func noon(_ day: DateComponents) -> Date? {
+            calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12))
+        }
+
+        // The first date was picked where the first tick was made, and that
+        // tick's midnight says how far from UTC it was. With no tick, here.
+        let offset: TimeInterval
+        if let midnight = history.map(\.due).min() ?? doneThrough,
+           let utcMidnight = utc.date(from: day(ofMidnight: midnight)) {
+            offset = utcMidnight.timeIntervalSince(midnight)
+        } else {
+            offset = TimeInterval(calendar.timeZone.secondsFromGMT(for: firstDue))
+        }
+        let firstDay = utc.dateComponents([.year, .month, .day], from: firstDue.addingTimeInterval(offset))
+        if let first = noon(firstDay) { firstDue = first }
+
+        if let done = doneThrough, let moved = noon(day(ofMidnight: done)) { doneThrough = moved }
+        for index in history.indices {
+            if let moved = noon(day(ofMidnight: history[index].due)) { history[index].due = moved }
+        }
+        daysAtNoon = true
+    }
+
+    // MARK: - Reminders that make sense for the step
+
+    /// The early reminders worth offering: only ones shorter than the gap
+    /// between due dates, since "a week before" a weekly bill lands on the
+    /// previous one's day and says nothing on-the-day did not.
+    ///
+    /// Daily gets "a day before" only from every four days, and nothing
+    /// longer — three days ahead of something due every five is noise.
+    public var earlyChoices: [Int] {
+        switch repeats {
+        case .days: every >= 4 ? [1] : []
+        case .weeks: Self.earlyReminderChoices.filter { $0 < every * 7 }
+        case .never, .months, .years: Self.earlyReminderChoices
+        }
+    }
+
+    /// Keeps the step and the reminders to what the repeat allows: a step no
+    /// longer than `maxEvery`, and no early reminder the step does not offer.
+    /// Run on every load, so an item saved before the rule is brought into it.
+    public mutating func tidyRepeat() {
+        every = min(every, repeats.maxEvery)
+        let early = earlyChoices
+        remindDaysBefore = remindDaysBefore.filter { $0 == 0 || early.contains($0) }
+    }
+
+    /// How many days ahead of its date an item joins the to-pay list: on the
+    /// day for daily, three days for weekly, a week for monthly, a month for
+    /// yearly and one-offs — or the early reminder, if that is earlier, so the
+    /// reminder never points at something the list calls paid.
+    public var leadDays: Int {
+        let base = switch repeats {
+        case .days: 0
+        case .weeks: 3
+        case .months: 7
+        case .never, .years: 30
+        }
+        return max(base, remindDaysBefore.max() ?? 0)
+    }
+
+    /// The last day of `now`'s to-pay window.
+    public func windowEnd(from now: Date = .now, calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .day, value: leadDays, to: calendar.startOfDay(for: now))!
     }
 
     public var isComplete: Bool {
@@ -194,20 +341,12 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
         return last
     }
 
-    /// Whether anything is still to do by the end of `now`'s month — this
-    /// month's due date, or an earlier one never ticked off.
-    public func isOpen(inMonthOf now: Date = .now, calendar: Calendar = .current) -> Bool {
-        guard let month = calendar.dateInterval(of: .month, for: now),
-              let lastDay = calendar.date(byAdding: .day, value: -1, to: month.end),
-              let next = nextOpen(calendar: calendar)
-        else { return false }
-        return next <= lastDay
-    }
-
-    /// Whether something was ticked off during `now`'s month.
-    public func wasDone(inMonthOf now: Date = .now, calendar: Calendar = .current) -> Bool {
-        guard let month = calendar.dateInterval(of: .month, for: now) else { return false }
-        return history.contains { month.contains($0.doneAt) }
+    /// Whether it is on the to-pay list: due within `leadDays` of `now`, or
+    /// overdue. A month boundary plays no part — a bill on the 2nd shows up
+    /// in the last week of the month before, not the day before it is due.
+    public func isOpen(on now: Date = .now, calendar: Calendar = .current) -> Bool {
+        guard let next = nextOpen(calendar: calendar) else { return false }
+        return next <= windowEnd(from: now, calendar: calendar)
     }
 
     /// Everything finished: a one-off ticked off.
@@ -217,11 +356,13 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
 
     /// Ticks off the next open due date, and writes it in the history with the
     /// amount as it stands today — so changing the bill's amount next year
-    /// does not rewrite what was paid this one.
-    public mutating func markDone(at now: Date = .now, calendar: Calendar = .current) {
+    /// does not rewrite what was paid this one. `paid` is what was paid this
+    /// time, for an item with no set amount; it goes in the history only.
+    public mutating func markDone(at now: Date = .now, paid: Double? = nil, calendar: Calendar = .current) {
         guard let next = nextOpen(calendar: calendar) else { return }
-        doneThrough = next
-        history.append(DueCompletion(due: next, doneAt: now, amount: amount))
+        let day = Self.noon(of: next, calendar: calendar)
+        doneThrough = day
+        history.append(DueCompletion(due: day, doneAt: now, amount: paid ?? amount))
     }
 
     /// Takes back the last tick, and its line in the history.
@@ -230,7 +371,7 @@ public struct DueItem: Identifiable, Codable, Hashable, Sendable {
         if let index = history.lastIndex(where: { calendar.isDate($0.due, inSameDayAs: doneThrough) }) {
             history.remove(at: index)
         }
-        self.doneThrough = occurrence(before: doneThrough, calendar: calendar)
+        self.doneThrough = occurrence(before: doneThrough, calendar: calendar).map { Self.noon(of: $0, calendar: calendar) }
     }
 
     /// Removes one line of the history.
@@ -324,23 +465,28 @@ public struct DueCompletion: Identifiable, Codable, Hashable, Sendable {
     public var due: Date
     public var doneAt: Date
     public var amount: Double?
+    /// The spend this payment was logged as in Expenses, if it was — so taking
+    /// the tick back takes the spend with it.
+    public var expenseID: UUID?
 
-    public init(id: UUID = UUID(), due: Date, doneAt: Date = .now, amount: Double? = nil) {
+    public init(id: UUID = UUID(), due: Date, doneAt: Date = .now, amount: Double? = nil, expenseID: UUID? = nil) {
         self.id = id
         self.due = due
         self.doneAt = doneAt
         self.amount = amount
+        self.expenseID = expenseID
     }
 }
 
-/// What this month comes to: still to pay, and already paid.
+/// What is left to pay, and what was paid this month.
 ///
-/// "Still to pay" is every open due date up to the end of the month — last
-/// month's unpaid bill included, because it has not stopped needing paying.
-/// "Paid" is what was ticked off this month, whichever month it was due in.
-/// Items without an amount count for neither: the amount is optional, and a
-/// total that guessed would be worse than one that says what it knows.
-public struct DueMonthTotals: Equatable, Sendable {
+/// "Left to pay" is every open due date inside each item's to-pay window —
+/// the same dates the list shows, overdue ones included, because they have
+/// not stopped needing paying. "Paid" is what was ticked off this month,
+/// whichever month it was due in. Items without an amount count for neither:
+/// the amount is optional, and a total that guessed would be worse than one
+/// that says what it knows.
+public struct DueTotals: Equatable, Sendable {
     public var toPay: Double = 0
     public var paid: Double = 0
     /// Whether any item has an amount at all — no amounts, no total to show.
@@ -351,14 +497,12 @@ public struct DueMonthTotals: Equatable, Sendable {
     public var includesToday = false
 
     public init(_ items: [DueItem], now: Date = .now, calendar: Calendar = .current) {
-        guard let month = calendar.dateInterval(of: .month, for: now),
-              let lastDay = calendar.date(byAdding: .day, value: -1, to: month.end)
-        else { return }
+        guard let month = calendar.dateInterval(of: .month, for: now) else { return }
 
         for item in items {
             if let amount = item.amount, amount > 0 {
                 hasAmounts = true
-                let open = item.openOccurrences(through: lastDay, calendar: calendar)
+                let open = item.openOccurrences(through: item.windowEnd(from: now, calendar: calendar), calendar: calendar)
                 toPay += amount * Double(open.count)
 
                 let today = calendar.startOfDay(for: now)

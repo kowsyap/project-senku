@@ -38,10 +38,14 @@ public struct RootView: View {
     @State private var cardioRecords = CardioRecordStore()
     @State private var anime = AnimeStore()
     @State private var dueDates = DueDateStore()
+    @State private var expenses = MoneyStore(.expenses)
+    @State private var income = MoneyStore(.income)
     @State private var water = WaterStore()
     @State private var intake = IntakeStore()
     @State private var records = RecordStore()
     @State private var library = ExerciseLibrary()
+    /// Which of Dues and the watchlist are added — see ``Extra``.
+    private let extras = ExtraStore.shared
     @State private var selection: Tab
 
     /// Reset when a profile is saved or cleared, so the calculator rebuilds its
@@ -58,6 +62,10 @@ public struct RootView: View {
     @State private var isConfirmingReset = false
     @State private var isSettingUpProfile = false
     @State private var isConfirmingResetAgain = false
+    /// Whether Delete saves a backup first. On each time the question is asked.
+    @State private var backsUpBeforeReset = true
+    /// The backup being saved before a reset; the reset follows once it is.
+    @State private var resetBackup: ResetBackup?
     #if os(iOS)
     @State private var exportedReport: ExportedReport?
     @State private var isChoosingExport = false
@@ -100,6 +108,7 @@ public struct RootView: View {
     public enum Tab: String, Hashable, Identifiable, Sendable, CaseIterable {
         case me
         case quickCalc
+        case plates
         case rest
         case workout
         case weight
@@ -108,6 +117,9 @@ public struct RootView: View {
         case records
         case anime
         case dueDates
+        case expenses
+        case income
+        case wardrobe
         /// Not a screen: the way to the screens the bar has no room for.
         case more
 
@@ -126,14 +138,18 @@ public struct RootView: View {
             switch self {
             case .me: "Me"
             case .quickCalc: "Macro Calculator"
+            case .plates: "Plate Calculator"
             case .rest: "Rest"
             case .workout: "Workout"
             case .weight: "Weight"
             case .water: "Water"
             case .food: "Food"
             case .records: "PRs"
-            case .anime: WatchlistName.shared.title
+            case .anime: "Watchlist"
             case .dueDates: "Dues"
+            case .expenses: "Expenses"
+            case .income: "Income"
+            case .wardrobe: "Wardrobe"
             case .more: "More"
             }
         }
@@ -151,6 +167,10 @@ public struct RootView: View {
             default: title
             }
         }
+
+        /// The calculators: tools you open for a sum and close again, so they
+        /// live under More and are never offered a place in the bar.
+        public var staysInMore: Bool { self == .quickCalc || self == .plates }
 
         var mark: String? {
             self == .me ? "GokuMark" : nil
@@ -170,6 +190,7 @@ public struct RootView: View {
             switch self {
             case .me: "person.fill"
             case .quickCalc: "function"
+            case .plates: "dumbbell.fill"
             case .rest: "timer"
             case .workout: "figure.strengthtraining.traditional"
             case .weight: "scalemass"
@@ -178,6 +199,9 @@ public struct RootView: View {
             case .records: "trophy"
             case .anime: "sparkles.tv"
             case .dueDates: "calendar.badge.clock"
+            case .expenses: "creditcard"
+            case .income: "dollarsign.bank.building"
+            case .wardrobe: "tshirt"
             case .more: "ellipsis.circle"
             }
         }
@@ -185,7 +209,10 @@ public struct RootView: View {
         /// Every screen, in the order they are listed wherever all of them
         /// appear — the sidebar on iPad, and the More list on a phone. "More"
         /// is not in it, because it is not a screen.
-        public static let ordered: [Tab] = [.me, .quickCalc, .rest, .workout, .weight, .water, .food, .records, .anime, .dueDates]
+        public static let ordered: [Tab] = [.me, .quickCalc, .plates, .rest, .workout, .weight, .water, .food, .records, .anime, .dueDates, .expenses, .income]
+        // `.wardrobe` is left out on purpose: the screen and its reader are
+        // built, but the on-device readings need more work before it ships.
+        // Adding it here is all it takes to put it back under More.
 
         /// One hue each, spread around the wheel.
         ///
@@ -203,14 +230,18 @@ public struct RootView: View {
             switch self {
             case .me: Senku.Palette.saiyan                              // gold
             case .quickCalc: Color(red: 0.62, green: 0.45, blue: 0.92)  // violet
+            case .plates: Color(red: 0.36, green: 0.60, blue: 0.72)     // steel
             case .rest: Color(red: 0.90, green: 0.35, blue: 0.32)       // red
             case .workout: Color(red: 0.94, green: 0.51, blue: 0.16)    // orange
-            case .weight: Color(red: 0.28, green: 0.72, blue: 0.43)     // green
+            case .weight: Color(red: 0.70, green: 0.52, blue: 0.28)     // bronze
             case .food: Color(red: 0.09, green: 0.69, blue: 0.65)       // teal
             case .water: Color(red: 0.25, green: 0.60, blue: 0.94)      // azure
             case .records: Color(red: 0.35, green: 0.39, blue: 0.85)    // indigo
             case .anime: Color(red: 0.95, green: 0.45, blue: 0.75)      // pink
             case .dueDates: Color(red: 0.55, green: 0.74, blue: 0.20)   // lime
+            case .expenses: Color(red: 0.70, green: 0.32, blue: 0.85)   // purple
+            case .income: Color(red: 0.28, green: 0.72, blue: 0.43)     // green
+            case .wardrobe: Color(red: 0.86, green: 0.38, blue: 0.47)   // rose
             case .more: Color(red: 0.45, green: 0.50, blue: 0.58)        // slate
             }
         }
@@ -295,12 +326,27 @@ public struct RootView: View {
             // would be a link to a place you were already able to reach.
             switch url.host() {
             case "weigh-in": show(.weight)
+            case "rest": show(.rest)
             case "water": show(.water)
             case "food": show(.food)
+            // A money widget whose extra has been taken out lands on More,
+            // where it can be added back.
+            case "expenses": show(extras.isAvailable(.expenses) ? .expenses : .more)
+            case "income": show(extras.isAvailable(.income) ? .income : .more)
+            case "dues": show(extras.isAvailable(.dueDates) ? .dueDates : .more)
             default: break
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: ReminderRoute.didTap), perform: follow)
+        // A spend logged by Siri while the app is open, in this same process.
+        .onReceive(NotificationCenter.default.publisher(for: MoneyStore.changedOutside).receive(on: RunLoop.main)) { _ in
+            expenses.reload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ReminderRoute.didTap).receive(on: RunLoop.main), perform: follow)
+        // A notification tapped while the app was closed is answered before
+        // this screen exists to hear about it, so it waits to be collected.
+        .task {
+            if let route = ReminderRoute.takePending() { follow(Notification(name: ReminderRoute.didTap, object: route)) }
+        }
         #if DEBUG
         // Debug builds only: open a plan file as though it had just been
         // picked, so a UI test can reach the preview past the system file
@@ -309,7 +355,12 @@ public struct RootView: View {
         //     SIMCTL_CHILD_SENKU_PLAN_FILE=/path/plan.json xcrun simctl launch <device> pk.Senku
         .task {
             if let path = ProcessInfo.processInfo.environment["SENKU_PLAN_FILE"] {
-                importFile(.success([URL(fileURLWithPath: path)]))
+                // A relative path is in the app's Documents, where
+                // `devicectl device copy to` puts a file on a phone.
+                let url = path.hasPrefix("/")
+                    ? URL(fileURLWithPath: path)
+                    : URL.documentsDirectory.appending(path: path)
+                importFile(.success([url]))
             }
         }
         #endif
@@ -374,7 +425,9 @@ public struct RootView: View {
             guard !barTabs.contains(selection) else { return }
             let stranded = selection
             selection = .more
-            moreDestination = stranded
+            // Unless it was an extra being removed: then there is nothing to
+            // open, and the More list is where you were anyway.
+            moreDestination = extras.isAvailable(stranded) ? stranded : nil
         }
         .onChange(of: dayBoundary) { _, _ in dayBoundaryChanged() }
         .onChange(of: scenePhase) { _, phase in
@@ -388,15 +441,24 @@ public struct RootView: View {
                 water.reload()
                 intake.reload()
                 weightLog.reload()
+                // Siri logs spends from outside this screen too.
+                expenses.reload()
                 restoreWaterReminders()
                 // Rebuilt on every return, because what is due moves with the
                 // calendar: yesterday's "due tomorrow" is today's "due today",
                 // and a bill that went overdue overnight needs its nudge.
                 refreshDueReminders()
                 // The weigh-in reminders are a week of single mornings; coming
-                // back is when the week is topped up.
+                // back is when the week is topped up. The creatine one repeats
+                // by itself, and is re-booked too: a repeating request keeps
+                // the words it was booked with, so new wording in an update
+                // never reached it until the switch was turned off and on.
                 #if canImport(UserNotifications) && !os(macOS)
-                Task { await WeightReminder.refresh() }
+                let takesCreatine = water.settings.takesCreatine
+                Task {
+                    await WeightReminder.refresh()
+                    await CreatineReminder.refresh(takesCreatine: takesCreatine)
+                }
                 #endif
             }
 
@@ -453,30 +515,44 @@ public struct RootView: View {
         // the app's data as a whole rather than any one screen — and all three
         // rare enough that a permanent control for them would be clutter on
         // every screen in the app.
-        .confirmationDialog("Senku data", isPresented: $isShowingDataMenu, titleVisibility: .visible) {
-            Button("Import Data") { isImporting = true }
-            #if os(iOS)
-            Button("Export PDF") { isChoosingExport = true }
-            #endif
-            Button("Hard Reset", role: .destructive) { isConfirmingReset = true }
-            Button("Cancel", role: .cancel) {}
+        // A sheet of its own rather than a confirmation dialog, which can only
+        // hold buttons: the sample file is a link under Import Data, not a
+        // fourth button as loud as the other three.
+        .sheet(isPresented: $isShowingDataMenu) {
+            dataMenu
+                .presentationDetents([.height(300)])
+                .presentationDragIndicator(.visible)
         }
         // Two alerts, not one. The first says what goes; the second is asked
         // after that has been read, and offers the way out that actually helps
         // — taking a copy — rather than only a Cancel. A single tap-through on
         // a destructive action this total is too cheap for what it costs.
         .alert("Delete everything?", isPresented: $isConfirmingReset) {
-            Button("Continue", role: .destructive) { isConfirmingResetAgain = true }
-            Button("Keep my data", role: .cancel) {}
+            Button("Continue", role: .destructive) {
+                backsUpBeforeReset = true
+                // After this alert has gone.
+                DispatchQueue.main.async { isConfirmingResetAgain = true }
+            }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your profile, weight log, records, cardio plans, training plan and every logged workout are erased from this iPhone, and the watch stops being sent them.")
+            Text("Everything you logged, your progress photos, settings, reminders and Gemini key are erased from this iPhone")
         }
-        .alert("This cannot be undone", isPresented: $isConfirmingResetAgain) {
-            Button("Yes", role: .destructive) { resetEverything() }
-            Button("No", role: .cancel) {}
-        } message: {
-            Text("There is no backup and no undo. Export a report first if you want a copy.")
+        // A sheet, not an alert: an alert cannot hold the Backup switch.
+        .sheet(isPresented: $isConfirmingResetAgain) {
+            resetConfirmation
+                .presentationDetents([.height(250)])
         }
+        #if os(iOS)
+        // Saved first, then wiped — only once the file has gone somewhere.
+        // Closing the share sheet without saving deletes nothing.
+        .sheet(item: $resetBackup) { backup in
+            ShareSheet(urls: [backup.url]) { saved in
+                resetBackup = nil
+                guard saved else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { resetEverything() }
+            }
+        }
+        #endif
         #if os(iOS)
         .sheet(isPresented: $isChoosingExport) {
             ReportOptionsView(selection: $reportSelection) {
@@ -546,7 +622,7 @@ public struct RootView: View {
             let data = try Data(contentsOf: url)
 
             // A plan and nothing else — what the AI converters make — is shown
-            // before it replaces the week, as the Import a Plan page does. A
+            // before it replaces the week, as the Plan Builder page does. A
             // backup still restores in one go: it is a whole device, and a
             // preview of every section would be a second app.
             if PlanImportPreview.isPlanOnly(data) {
@@ -569,11 +645,18 @@ public struct RootView: View {
                 water: water,
                 intake: intake,
                 dueDates: dueDates,
-                watchlist: WatchlistName.shared,
+                expenses: expenses,
+                income: income,
                 settingsTo: SenkuStorage.shared
             )
 
             if summary.settingsRestored { reloadSettings() }
+            // A saved Dues or watchlist, imported after it was removed, puts
+            // it back — data with no screen to show it would be lost again.
+            if summary.dueDatesAdded > 0 { reinstall(.dues) }
+            if summary.animeAdded > 0 { reinstall(.watchlist) }
+            if summary.expensesAdded > 0 { reinstall(.expenses) }
+            if summary.incomeAdded > 0 { reinstall(.income) }
 
             if summary.profileReplaced {
                 // The same nudge every other profile edit gives: the watch is
@@ -581,7 +664,18 @@ public struct RootView: View {
                 profileEditionID = UUID()
             }
             publishWeight()
-            importSummary = summary
+            if summary.settingsRestored {
+                // After the rebuild restored settings set off, not with it: a
+                // summary raised in the same pass as the screens were remade
+                // was dropped with them, and a backup with settings in it
+                // imported without saying so.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    importSummary = summary
+                }
+            } else {
+                importSummary = summary
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -589,11 +683,18 @@ public struct RootView: View {
         }
     }
 
+    private func reinstall(_ extra: Extra) {
+        guard !extras.isInstalled(extra) else { return }
+        extras.install(extra)
+        layout.add(extra.tab)
+    }
+
     /// Re-reads everything that caches a setting, after a restore wrote new
     /// ones underneath it — and books the reminders those settings switch on,
     /// since a switch restored to "on" with nothing scheduled behind it would
     /// be a reminder that never comes.
     private func reloadSettings() {
+        extras.reload()
         layout = TabLayout()
         water.reload()
         #if os(iOS)
@@ -633,8 +734,18 @@ public struct RootView: View {
         cardioRecords = CardioRecordStore()
         anime = AnimeStore()
         dueDates = DueDateStore()
+        expenses = MoneyStore(.expenses)
+        income = MoneyStore(.income)
         water = WaterStore()
         intake = IntakeStore()
+        extras.reload()
+        ProgressPhotoStore.shared.reload()
+        #if os(iOS)
+        HealthSync.shared.reload()
+        #endif
+        for extra in Extra.allCases where !extras.isInstalled(extra) {
+            layout.drop(extra.tab)
+        }
         profileEditionID = UUID()
         generation = UUID()
         show(.me)
@@ -648,7 +759,8 @@ public struct RootView: View {
         #endif
     }
 
-    /// Two files, shared together: the report to read and the backup to restore.
+    /// Up to four files, shared together: health, money and watchlist reports
+    /// to read, and the backup to restore.
     ///
     /// The PDF is for a person — printable, sendable, readable in ten years by
     /// something that has never heard of Senku. The JSON is for the app, and it
@@ -656,31 +768,157 @@ public struct RootView: View {
     /// exercises, training plan, every workout, cardio records and cardio
     /// plans. Neither can do the other's job, so the export offers both rather
     /// than asking which you meant.
+    /// The last word before a reset: what it means, the Backup switch, and
+    /// Delete.
+    private var resetConfirmation: some View {
+        VStack(spacing: 14) {
+            Text("Cannot be undone")
+                .font(.headline)
+                .padding(.top, 22)
+            Text("Save data before reset?")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            #if os(iOS)
+            Toggle("Backup", isOn: $backsUpBeforeReset)
+                .padding(.horizontal, 4)
+            #endif
+
+            HStack(spacing: 12) {
+                Button {
+                    isConfirmingResetAgain = false
+                } label: {
+                    Text("Cancel").frame(maxWidth: .infinity).frame(height: 30)
+                }
+                .buttonStyle(.bordered)
+
+                Button(role: .destructive) {
+                    isConfirmingResetAgain = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { deleteEverything() }
+                } label: {
+                    Text("Delete").fontWeight(.semibold).frame(maxWidth: .infinity).frame(height: 30)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Senku.Palette.warning)
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Delete, from the confirmation: straight away, or after the backup
+    /// has been saved when the switch is on.
+    private func deleteEverything() {
+        #if os(iOS)
+        if backsUpBeforeReset {
+            guard let url = writeBackup() else {
+                importFailure = "The backup could not be written, so nothing was deleted."
+                return
+            }
+            resetBackup = ResetBackup(url: url)
+            return
+        }
+        #endif
+        resetEverything()
+    }
+
+    /// Import, the sample, export and reset. Each action closes the sheet
+    /// first: the picker, the share sheet and the alerts it opens are presented
+    /// from the app, which cannot show a second sheet over this one.
+    private var dataMenu: some View {
+        VStack(spacing: 12) {
+            Text("Senku data")
+                .font(.headline)
+                .padding(.top, 20)
+
+            VStack(alignment: .trailing, spacing: 6) {
+                menuButton("Import Data", symbol: "square.and.arrow.down") { isImporting = true }
+                #if os(iOS)
+                Button("Sample file") { shareSample() }
+                    .font(.footnote)
+                    .underline()
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 4)
+                #endif
+            }
+
+            #if os(iOS)
+            menuButton("Export Data", symbol: "square.and.arrow.up") {
+                // Each time: a backup, and no report until it is asked for.
+                reportSelection.setReport(false)
+                reportSelection.backup = true
+                isChoosingExport = true
+            }
+            #endif
+            menuButton("Hard Reset", symbol: "trash", role: .destructive) { isConfirmingReset = true }
+        }
+        .padding(.horizontal, 20)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func menuButton(_ title: String, symbol: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role) {
+            isShowingDataMenu = false
+            // Once the sheet has gone.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: action)
+        } label: {
+            Label(title, systemImage: symbol)
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+        }
+        .buttonStyle(.bordered)
+        .tint(role == .destructive ? Senku.Palette.warning : nil)
+    }
+
     #if os(iOS)
     private func exportReport() {
         reportSelection.save()
 
-        let pdf = reportSelection.isEmpty ? nil : ReportPDF.build(
-            profile: store.profile,
-            weights: weightLog,
-            records: records,
-            library: library,
-            plans: plans,
-            workouts: workouts,
-            anime: anime,
-            water: water,
-            intake: intake,
-            dues: dueDates,
-            unitSystem: store.profile?.unitSystem ?? UnitPreference.current,
-            selection: reportSelection
-        )
+        // Each report only when something it holds is switched on and has
+        // anything in it, so a phone with no money logged gets no empty
+        // money report.
+        let selection = reportSelection
+        let wantsHealth = selection.report && (selection.profile || selection.weight || selection.records || selection.plan
+            || selection.workouts || selection.water || selection.food)
+        let wantsWatchlist = selection.report && selection.anime && extras.isInstalled(.watchlist) && !anime.entries.isEmpty
+        let wantsMoney = selection.report && ((selection.dues && extras.isInstalled(.dues) && !dueDates.items.isEmpty)
+            || (selection.expenses && extras.isInstalled(.expenses) && !expenses.entries.isEmpty)
+            || (selection.income && extras.isInstalled(.income) && !income.entries.isEmpty))
 
-        if !reportSelection.isEmpty, pdf == nil {
+        func report(_ part: ReportPDF.Part) -> URL? {
+            ReportPDF.build(
+                profile: store.profile,
+                weights: weightLog,
+                records: records,
+                library: library,
+                plans: plans,
+                workouts: workouts,
+                anime: anime,
+                water: water,
+                intake: intake,
+                dues: dueDates,
+                expenses: extras.isInstalled(.expenses) ? expenses : nil,
+                income: extras.isInstalled(.income) ? income : nil,
+                unitSystem: store.profile?.unitSystem ?? UnitPreference.current,
+                selection: selection,
+                part: part
+            )
+        }
+
+        let pdfs = [
+            wantsHealth ? report(.health) : nil,
+            wantsMoney ? report(.money) : nil,
+            wantsWatchlist ? report(.watchlist) : nil,
+        ]
+        if (wantsHealth || wantsMoney || wantsWatchlist), pdfs.allSatisfy({ $0 == nil }) {
             importFailure = "The report could not be written."
             return
         }
 
-        var files = [pdf].compactMap { $0 }
+        var files = pdfs.compactMap { $0 }
         if reportSelection.backup, let backup = writeBackup() { files.append(backup) }
 
         guard !files.isEmpty else {
@@ -689,6 +927,24 @@ public struct RootView: View {
         }
 
         exportedReport = ExportedReport(urls: files)
+    }
+
+    /// The example file — one of everything the import takes — handed to the
+    /// share sheet, to save and fill in, or to give an AI as the shape to
+    /// write. The same file as `docs/import-example.json`; a test keeps the
+    /// two the same.
+    private func shareSample() {
+        guard let bundled = SampleFile.url else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Senku Sample.json")
+        try? FileManager.default.removeItem(at: url)
+        do {
+            try FileManager.default.copyItem(at: bundled, to: url)
+            isShowingDataMenu = false
+            // After the menu is gone: the share sheet is presented from here.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { exportedReport = ExportedReport(urls: [url]) }
+        } catch {
+            importFailure = "The sample file could not be prepared."
+        }
     }
 
     private func writeBackup() -> URL? {
@@ -705,7 +961,8 @@ public struct RootView: View {
             water: water,
             intake: intake,
             dueDates: dueDates,
-            watchlist: WatchlistName.shared,
+            expenses: expenses,
+            income: income,
             settingsFrom: SenkuStorage.shared
         )
 
@@ -872,6 +1129,7 @@ public struct RootView: View {
     /// screen the bar is not carrying lands under More rather than selecting a
     /// tab that is not on it.
     private func follow(_ note: Notification) {
+        _ = ReminderRoute.takePending()
         switch note.object as? ReminderRoute {
         case .water: show(.water)
         case .weight: show(.weight)
@@ -908,6 +1166,8 @@ public struct RootView: View {
         switch tab {
         case .me: meScreen
         case .quickCalc: quickCalcScreen
+        case .plates:
+            PlatesScreen(unitSystem: store.profile?.unitSystem ?? UnitPreference.current)
         case .rest: restScreen
         case .workout: workoutScreen
         case .weight: weightScreen
@@ -916,6 +1176,19 @@ public struct RootView: View {
         case .records: recordsScreen
         case .anime: animeScreen
         case .dueDates: dueDatesScreen
+        case .expenses:
+            MoneyView(store: expenses, counterpart: extras.isInstalled(.income) ? income : nil)
+                .navigationTitle("Expenses")
+        case .income:
+            MoneyView(store: income, counterpart: extras.isInstalled(.expenses) ? expenses : nil)
+                .navigationTitle("Income")
+        case .wardrobe:
+            #if os(iOS)
+            WardrobeView()
+                .navigationTitle("Wardrobe")
+            #else
+            EmptyView()
+            #endif
         case .more: EmptyView()   // the list itself, not a destination
         }
     }
@@ -1010,13 +1283,13 @@ public struct RootView: View {
     /// Nothing to do with training, and deliberately so — see F6.
     @ViewBuilder
     private var animeScreen: some View {
+        // Titled by the view itself: it shows the screen you are on.
         AnimeView(store: anime)
-            .navigationTitle(WatchlistName.shared.title)
     }
 
     @ViewBuilder
     private var dueDatesScreen: some View {
-        DueDatesView(store: dueDates)
+        DueDatesView(store: dueDates, expenses: extras.isInstalled(.expenses) ? expenses : nil)
             .navigationTitle("Dues")
     }
 
@@ -1049,7 +1322,7 @@ public struct RootView: View {
     @ViewBuilder
     private var systemTabs: some View {
         if #available(iOS 18.0, macOS 15.0, *) {
-            AdaptiveTabs(selection: $selection) {
+            AdaptiveTabs(selection: $selection, installed: extras.installed) {
                 stack(.me)
             } quickCalc: {
                 stack(.quickCalc)
@@ -1069,6 +1342,8 @@ public struct RootView: View {
                 stack(.anime)
             } dueDates: {
                 stack(.dueDates)
+            } money: { tab in
+                stack(tab)
             }
         } else {
             legacyTabs
@@ -1132,24 +1407,46 @@ public struct RootView: View {
     private var morePage: some View {
         NavigationStack {
             List {
-                Section {
-                    // In the order set in the navbar editor, not the canonical
-                    // one — the list is arrangeable for the same reason the bar
-                    // is.
-                    ForEach(layout.others.filter { !barTabs.contains($0) }) { tab in
+                Group {
+                    Section {
+                        // In the order set in the navbar editor, not the canonical
+                        // one — the list is arrangeable for the same reason the bar
+                        // is.
+                        ForEach(layout.others.filter { !barTabs.contains($0) }) { tab in
+                            Button {
+                                moreDestination = tab
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: tab.symbol)
+                                        .foregroundStyle(tab.tint)
+                                        .frame(width: 26)
+
+                                    Text(tab.title)
+                                        .foregroundStyle(Color.primary)
+
+                                    Spacer()
+
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Section {
                         Button {
-                            moreDestination = tab
+                            isShowingSettings = true
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: tab.symbol)
-                                    .foregroundStyle(tab.tint)
+                                Image(systemName: "gearshape")
+                                    .foregroundStyle(Tab.more.tint)
                                     .frame(width: 26)
-
-                                Text(tab.title)
+                                Text("Settings")
                                     .foregroundStyle(Color.primary)
-
                                 Spacer()
-
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
@@ -1159,27 +1456,10 @@ public struct RootView: View {
                         .buttonStyle(.plain)
                     }
                 }
-
-                Section {
-                    Button {
-                        isShowingSettings = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "gearshape")
-                                .foregroundStyle(Tab.more.tint)
-                                .frame(width: 26)
-                            Text("Settings")
-                                .foregroundStyle(Color.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+                .listRowBackground(Senku.Surface.card)
             }
+            .scrollContentBackground(.hidden)
+            .pageBackground()
             .senkuBottomBarInset()
             .navigationTitle("More")
             .senkuWordmark()
@@ -1194,6 +1474,10 @@ public struct RootView: View {
                     intake: intake,
                     plans: plans,
                     library: library,
+                    dues: dueDates,
+                    anime: anime,
+                    expenses: expenses,
+                    income: income,
                     unitSystem: store.profile?.unitSystem ?? UnitPreference.current
                 )
             }
@@ -1231,7 +1515,7 @@ public struct RootView: View {
     /// different route.
     private var legacyTabs: some View {
         TabView(selection: $selection) {
-            ForEach(Tab.ordered) { tab in
+            ForEach(Tab.ordered.filter(extras.isAvailable)) { tab in
                 stack(tab)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab)
@@ -1303,9 +1587,12 @@ private struct AdaptiveTabs<
     Food: View,
     Records: View,
     Anime: View,
-    DueDates: View
+    DueDates: View,
+    Money: View
 >: View {
     @Binding var selection: RootView.Tab
+    /// The extras added in Settings; the rest have no tab.
+    let installed: Set<Extra>
 
     @ViewBuilder var me: Me
     @ViewBuilder var quickCalc: QuickCalc
@@ -1317,6 +1604,8 @@ private struct AdaptiveTabs<
     @ViewBuilder var records: Records
     @ViewBuilder var anime: Anime
     @ViewBuilder var dueDates: DueDates
+    /// Expenses or income, whichever the tab is.
+    @ViewBuilder var money: (RootView.Tab) -> Money
 
     /// What the user has moved, pinned or hidden. Versioned, because a stored
     /// customization is keyed by the identifiers below: renaming one silently
@@ -1359,11 +1648,29 @@ private struct AdaptiveTabs<
             Tab("PRs", systemImage: "trophy", value: RootView.Tab.records) { records }
                 .customizationID("senku.tab.records")
 
-            Tab(WatchlistName.shared.title, systemImage: "sparkles.tv", value: RootView.Tab.anime) { anime }
-                .customizationID("senku.tab.anime")
+            // Grouped: a tab builder takes ten at most, and the extras would
+            // make twelve.
+            Group {
+                if installed.contains(.watchlist) {
+                    Tab("Watchlist", systemImage: "sparkles.tv", value: RootView.Tab.anime) { anime }
+                        .customizationID("senku.tab.anime")
+                }
 
-            Tab("Dues", systemImage: "calendar.badge.clock", value: RootView.Tab.dueDates) { dueDates }
-                .customizationID("senku.tab.dueDates")
+                if installed.contains(.dues) {
+                    Tab("Dues", systemImage: "calendar.badge.clock", value: RootView.Tab.dueDates) { dueDates }
+                        .customizationID("senku.tab.dueDates")
+                }
+
+                if installed.contains(.expenses) {
+                    Tab("Expenses", systemImage: "creditcard", value: RootView.Tab.expenses) { money(.expenses) }
+                        .customizationID("senku.tab.expenses")
+                }
+
+                if installed.contains(.income) {
+                    Tab("Income", systemImage: "dollarsign.bank.building", value: RootView.Tab.income) { money(.income) }
+                        .customizationID("senku.tab.income")
+                }
+            }
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabViewCustomization($customization)
@@ -1385,12 +1692,38 @@ struct ExportedReport: Identifiable {
 /// the thing being shared is produced on demand rather than known up front.
 struct ShareSheet: UIViewControllerRepresentable {
     let urls: [URL]
+    /// Told whether the file went anywhere — saved or shared — or the sheet
+    /// was closed without it.
+    var onFinish: ((Bool) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        if let onFinish {
+            controller.completionWithItemsHandler = { _, completed, _, _ in onFinish(completed) }
+        }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 #endif
+/// The plate calculator as a page of its own under More, holding its own
+/// copy of the plates: read from storage each time it opens, so a rack edited
+/// from the Workout page is the rack it shows.
+private struct PlatesScreen: View {
+    @State private var plates: PlateStore
+
+    init(unitSystem: UnitSystem) {
+        _plates = State(initialValue: PlateStore(defaultUnit: unitSystem))
+    }
+
+    var body: some View {
+        PlateCalculatorView(plates: plates)
+    }
+}
+/// A backup written before a reset, waiting to be saved.
+private struct ResetBackup: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
 #endif

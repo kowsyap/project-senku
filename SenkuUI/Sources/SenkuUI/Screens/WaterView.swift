@@ -45,7 +45,7 @@ public struct WaterView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .senkuBottomBarInset()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -204,36 +204,41 @@ public struct WaterView: View {
             // put — "I take creatine" is one — while this is a thing you do
             // once a day and tick off, and a row of switches on one screen
             // makes the two look like the same kind of decision.
-            Button {
-                store.setCreatine(!store.tookCreatine())
-                Feedback.control()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: store.tookCreatine() ? "checkmark.square.fill" : "square")
-                        .font(.title2)
-                        .foregroundStyle(store.tookCreatine() ? Senku.Palette.surplus : Color.secondary)
+            HStack(spacing: 8) {
+                Button {
+                    store.setCreatine(!store.tookCreatine())
+                    Feedback.control()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: store.tookCreatine() ? "checkmark.square.fill" : "square")
+                            .font(.title2)
+                            .foregroundStyle(store.tookCreatine() ? Senku.Palette.surplus : Color.secondary)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Taken today")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                        // Saturation is the mechanism, so consecutive days is
-                        // the only figure about creatine worth reporting — a
-                        // single dose means nothing on its own.
-                        Text(store.creatineStreak > 0
-                             ? "\(store.creatineStreak) day\(store.creatineStreak == 1 ? "" : "s") in a row"
-                             : "It works by staying topped up, not by any one dose")
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Taken today")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                            // Saturation is the mechanism, so consecutive days
+                            // is the only figure about creatine worth reporting.
+                            if store.creatineStreak > 0 {
+                                Text("\(store.creatineStreak) day\(store.creatineStreak == 1 ? "" : "s") in a row")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.secondary)
+                            }
+                        }
+
+                        Spacer(minLength: 0)
                     }
-
-                    Spacer(minLength: 0)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Creatine taken today")
+                .accessibilityValue(store.tookCreatine() ? "Yes" : "No")
+
+                // Beside the tick rather than inside it, so tapping it reads
+                // the note instead of ticking the day.
+                InfoButton("It works by staying topped up, not by any one dose.")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Creatine taken today")
-            .accessibilityValue(store.tookCreatine() ? "Yes" : "No")
 
             Divider()
 
@@ -485,16 +490,20 @@ private struct CustomAmountSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Amount") {
-                        HStack {
-                            TextField("330", value: $millilitres, format: .number)
-                                #if os(iOS)
-                                .keyboardType(.numberPad)
-                                #endif
-                                .multilineTextAlignment(.trailing)
-                                .frame(maxWidth: 90)
-                                .monospacedDigit()
-                            Text("ml").foregroundStyle(.secondary)
+                    TapToEdit { focus in
+                        LabeledContent("Amount") {
+                            HStack {
+                                TextField("330", value: $millilitres, format: .number)
+                                    #if os(iOS)
+                                    .keyboardType(.numberPad)
+                                    #endif
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(maxWidth: 90)
+                                    .monospacedDigit()
+                                    .focused(focus)
+                                    .fieldBox(editing: focus.wrappedValue)
+                                Text("ml").foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -529,16 +538,20 @@ private struct WaterGoalEditor: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Target") {
-                    HStack {
-                        TextField("2500", value: $target, format: .number)
-                            #if os(iOS)
-                            .keyboardType(.numberPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
-                            .monospacedDigit()
-                        Text("ml").foregroundStyle(.secondary)
+                TapToEdit { focus in
+                    LabeledContent("Target") {
+                        HStack {
+                            TextField("2500", value: $target, format: .number)
+                                #if os(iOS)
+                                .keyboardType(.numberPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 90)
+                                .monospacedDigit()
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
+                            Text("ml").foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -550,7 +563,7 @@ private struct WaterGoalEditor: View {
             } header: {
                 Text("Your own target")
             } footer: {
-                Text("Senku works out \(Int(goal.baseML + goal.trainingBonusML + goal.creatineBonusML)) ml for today — \(goal.explanation.lowercased()). Setting your own replaces that until you clear it.")
+                Text("Senku works out \(Int(goal.baseML + goal.trainingBonusML + goal.creatineBonusML)) ml for today: \(goal.explanation.lowercased()). Your own target replaces it until cleared.")
             }
         }
         .dismissableKeyboard()

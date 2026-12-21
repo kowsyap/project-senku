@@ -30,6 +30,10 @@ public struct ExercisePicker: View {
     /// attempts rather than a list of lifts.
     private let hidden: Set<String>
 
+    /// Exercises shown with a PR tag beside the name — the PR page's, so
+    /// one you already have a record on is still in the list, and says so.
+    private let marked: Set<String>
+
     @State private var group: WorkoutGroup?
     /// The one group this picker offers, when it was opened for one.
     private let fence: WorkoutGroup?
@@ -52,6 +56,7 @@ public struct ExercisePicker: View {
     public init(
         library: ExerciseLibrary,
         hidden: Set<String> = [],
+        marked: Set<String> = [],
         /// Offers one group and nothing else, for a caller that already knows
         /// which muscle is being filled — "add to chest" shows chest, and its
         /// search looks in chest. A day that wants something from outside its
@@ -63,6 +68,7 @@ public struct ExercisePicker: View {
     ) {
         self.library = library
         self.hidden = hidden
+        self.marked = marked
         self.deletionRefusal = deletionRefusal
         self.onPick = onPick
         self.fence = group
@@ -243,7 +249,7 @@ public struct ExercisePicker: View {
                 }
             }
         }
-        .background(.background)
+        .pageBackground()
     }
 
     /// A group that is not a muscle: full width, a heart, its own colour.
@@ -352,6 +358,7 @@ public struct ExercisePicker: View {
         } label: {
             VStack(spacing: 3) {
                 GroupGlyph(group: candidate, size: diameter * 0.62)
+                    .heartbeat(candidate == .cardio)
                     .frame(width: diameter, height: diameter)
                     .background(candidate.tint.opacity(0.12), in: .circle)
 
@@ -366,52 +373,57 @@ public struct ExercisePicker: View {
 
     private var exerciseList: some View {
         List {
-            if !search.isEmpty {
-                Section("Matches") {
-                    ForEach(searchResults) { row($0) }
-                }
-            } else if let group {
-                Section {
-                    VStack(spacing: 4) {
-                        GroupGlyph(group: group, size: 54)
-                            .frame(height: 54)
-                        Text(group.title)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+            Group {
+                if !search.isEmpty {
+                    Section("Matches") {
+                        ForEach(searchResults) { row($0) }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                // A list row carries its own insets, and a section its own gap
-                // above and below. Both were padding this header out to twice
-                // its content — the space was the list's, not the view's.
-                .listRowInsets(EdgeInsets())
+                } else if let group {
+                    Section {
+                        VStack(spacing: 4) {
+                            GroupGlyph(group: group, size: 54)
+                                .frame(height: 54)
+                            Text(group.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    // A list row carries its own insets, and a section its own gap
+                    // above and below. Both were padding this header out to twice
+                    // its content — the space was the list's, not the view's.
+                    .listRowInsets(EdgeInsets())
 
-                Section {
-                    if available(in: group).isEmpty {
-                        Text("Every \(group.title.lowercased()) exercise already has a record. Open it from the list to add another.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(available(in: group)) { row($0) }
+                    Section {
+                        if available(in: group).isEmpty {
+                            Text("Every \(group.title.lowercased()) exercise already has a record. Open it from the list to add another.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(available(in: group)) { row($0) }
+                        }
                     }
-                }
 
-                Section {
-                    Button {
-                        isCreating = true
-                    } label: {
-                        Label("Add your own to \(group.title)", systemImage: "plus.circle")
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                    Section {
+                        Button {
+                            isCreating = true
+                        } label: {
+                            Label("Add your own to \(group.title)", systemImage: "plus.circle")
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         #if os(iOS)
         .listSectionSpacing(.compact)
         #endif
@@ -440,10 +452,21 @@ public struct ExercisePicker: View {
                     // the accent colour of wherever the picker was opened from
                     // — green inside the workout tab, violet from the PR page —
                     // and an exercise's name is content, not a link.
-                    Text(exercise.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Color.primary)
-                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 6) {
+                        Text(exercise.name)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(Color.primary)
+                            .multilineTextAlignment(.leading)
+                        if marked.contains(exercise.id) {
+                            Text("PR")
+                                .font(.caption2.weight(.heavy))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(RootView.Tab.records.tint.opacity(0.18)))
+                                .foregroundStyle(RootView.Tab.records.tint)
+                                .accessibilityLabel("Has a PR")
+                        }
+                    }
                     // Why it is here at all, when the search was for a name
                     // that is not this one's: "skull" turning up "Lying EZ-Bar
                     // Triceps Extension" otherwise looks like a wrong result.
@@ -477,6 +500,32 @@ public struct ExercisePicker: View {
 
 /// What the ⓘ shows: how it is done, and what it trains.
 /// The two ways of choosing a group: the ring of discs, or the body.
+/// A slow resting pulse, lub-dub then a pause, for cardio's heart.
+private struct Heartbeat: ViewModifier {
+    let isOn: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if isOn && !reduceMotion {
+            content.keyframeAnimator(initialValue: 1.0, repeating: true) { view, scale in
+                view.scaleEffect(scale)
+            } keyframes: { _ in
+                CubicKeyframe(1.12, duration: 0.14)
+                CubicKeyframe(1.0, duration: 0.16)
+                CubicKeyframe(1.08, duration: 0.12)
+                CubicKeyframe(1.0, duration: 0.28)
+                LinearKeyframe(1.0, duration: 0.8)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private extension View {
+    func heartbeat(_ isOn: Bool) -> some View { modifier(Heartbeat(isOn: isOn)) }
+}
+
 enum GroupPickerStyle: String, CaseIterable, Identifiable {
     // Body first: it is the default, and the switch lists it first.
     case body
@@ -558,9 +607,14 @@ struct ExerciseInfoSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Senku.Metrics.stackSpacing) {
+                    let pictures = ExerciseMedia.bundled.imageURLs(for: exercise.id)
+                    if !pictures.isEmpty {
+                        ExercisePictures(urls: pictures, name: exercise.name)
+                    }
+
                     Card("How it is done") {
                         Text(exercise.description.isEmpty
-                             ? "No description — this is one of yours."
+                             ? "No description. This one is yours."
                              : exercise.description)
                             .font(.callout)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -574,30 +628,51 @@ struct ExerciseInfoSheet: View {
                     }
 
                     Card("Trains") {
-                        ForEach(trained, id: \.name) { region in
-                            StatRow(
-                                region.name,
-                                value: "\(Int((region.share * 100).rounded()))%",
-                                tint: region.share >= 0.8 ? Senku.Palette.protein : nil
-                            )
+                        let hasBody = (BodyMapPart.front + BodyMapPart.back)
+                            .contains { $0.share(of: exercise.contributions) != nil }
+
+                        // The list on the left, the body beside it: the two
+                        // say the same thing, so they share the width rather
+                        // than stacking into a tall card.
+                        HStack(alignment: .center, spacing: 12) {
+                            // Smaller than a StatRow: half a card is narrow,
+                            // and a muscle name at full size wraps.
+                            VStack(spacing: 8) {
+                                ForEach(trained, id: \.name) { region in
+                                    HStack(alignment: .firstTextBaseline) {
+                                        Text(region.name)
+                                            .font(.footnote)
+                                        Spacer(minLength: 6)
+                                        Text("\(Int((region.share * 100).rounded()))%")
+                                            .font(.footnote.weight(.semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(region.share >= 0.8 ? Senku.Palette.protein : Color.primary)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+
+                            // Only what this works is coloured, yellow for a
+                            // little, red for the muscle it is *the* exercise for.
+                            if hasBody {
+                                BodyHighlight { part in
+                                    part.share(of: exercise.contributions).map(BodyHighlight.heat)
+                                }
+                                // Half the width, the list the other half. No set
+                                // height: the figures are twice as tall as wide,
+                                // and a fixed one left empty bands above and below.
+                                .frame(maxWidth: .infinity)
+                            }
                         }
 
-                        // The same percentages, on the body: only what this
-                        // works is coloured, yellow for a little, red for the
-                        // muscle it is *the* exercise for.
-                        if (BodyMapPart.front + BodyMapPart.back).contains(where: { $0.share(of: exercise.contributions) != nil }) {
-                            BodyHighlight { part in
-                                part.share(of: exercise.contributions).map(BodyHighlight.heat)
-                            }
-                            .frame(height: 230)
-                            .padding(.top, 6)
-
+                        if hasBody {
                             HStack(spacing: 14) {
                                 BodyHighlightKey(color: BodyHighlight.heat(0.2), label: "Little")
                                 BodyHighlightKey(color: BodyHighlight.heat(0.6), label: "Some")
                                 BodyHighlightKey(color: BodyHighlight.heat(1), label: "Most")
                             }
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     }
 
@@ -622,7 +697,7 @@ struct ExerciseInfoSheet: View {
                 }
                 .padding()
             }
-            .background(.background)
+            .pageBackground()
             .navigationTitle(exercise.name)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -648,11 +723,7 @@ struct ExerciseInfoSheet: View {
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    // The text colour rather than the page's accent: the PR
-                    // page's indigo, on a dark button, was barely there.
-                    Button("Done", action: onClose)
-                        .fontWeight(.semibold)
-                        .tint(.primary)
+                    CloseButton(action: onClose)
                 }
             }
             .confirmationDialog(
@@ -741,7 +812,7 @@ struct CustomExerciseEditor: View {
                         Toggle("Timed", isOn: $isTimed)
                     } footer: {
                         Text(isTimed
-                             ? "Sets are logged as seconds held — a dead hang, a carry, a plank."
+                             ? "Sets are logged as seconds held, like a plank."
                              : "Sets are logged as reps. Turn this on for something you hold rather than repeat.")
                     }
                 }

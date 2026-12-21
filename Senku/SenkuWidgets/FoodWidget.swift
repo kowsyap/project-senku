@@ -17,7 +17,7 @@ struct FoodWidget: Widget {
         }
         .configurationDisplayName("Food")
         .description("Protein and calories against today's targets.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall])
     }
 }
 

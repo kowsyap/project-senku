@@ -329,60 +329,65 @@ struct CardioDetailSheet: View {
 
     var body: some View {
         List {
-            Section {
-                if let plan, !plan.isEmpty {
-                    CardioProtocolCard(plan: plan)
-                        .padding(.vertical, 4)
-                }
-
-                Button {
-                    isEditingPlan = true
-                } label: {
-                    Label(
-                        plan == nil ? "Add a plan" : "Edit plan",
-                        systemImage: plan == nil ? "plus" : "square.and.pencil"
-                    )
-                }
-            } header: {
-                Text("Plan")
-            }
-
-            Section {
-                ForEach(entry.records) { record in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line(for: record))
-                            .font(.system(.body, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.primary)
-                        Text(record.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            Group {
+                Section {
+                    if let plan, !plan.isEmpty {
+                        CardioProtocolCard(plan: plan)
+                            .padding(.vertical, 4)
                     }
-                    .swipeActions {
-                        Button(role: .destructive) {
-                            deleting = record
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+
+                    Button {
+                        isEditingPlan = true
+                    } label: {
+                        Label(
+                            plan == nil ? "Add a plan" : "Edit plan",
+                            systemImage: plan == nil ? "plus" : "square.and.pencil"
+                        )
+                    }
+                } header: {
+                    Text("Plan")
+                }
+
+                Section {
+                    ForEach(entry.records) { record in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line(for: record))
+                                .font(.system(.body, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.primary)
+                            Text(record.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                deleting = record
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
                         }
                     }
-                }
 
-                Button {
-                    isAdding = true
-                } label: {
-                    Label("Add a session", systemImage: "plus")
+                    Button {
+                        isAdding = true
+                    } label: {
+                        Label("Add a session", systemImage: "plus")
+                    }
+                } header: {
+                    Text("Records")
                 }
-            } header: {
-                Text("Records")
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle(name)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
         .sheet(isPresented: $isEditingPlan) {
@@ -454,31 +459,35 @@ struct CardioValueEditor: View {
                 }
 
                 ForEach(metrics) { metric in
-                    LabeledContent(metric.title) {
-                        HStack {
-                            TextField(
-                                metric.title,
-                                value: Binding(
-                                    get: { values[metric.rawValue] },
-                                    set: { newValue in
-                                        if let newValue {
-                                            values[metric.rawValue] = newValue
-                                        } else {
-                                            values.removeValue(forKey: metric.rawValue)
+                    TapToEdit { focus in
+                        LabeledContent(metric.title) {
+                            HStack {
+                                TextField(
+                                    metric.title,
+                                    value: Binding(
+                                        get: { values[metric.rawValue] },
+                                        set: { newValue in
+                                            if let newValue {
+                                                values[metric.rawValue] = newValue
+                                            } else {
+                                                values.removeValue(forKey: metric.rawValue)
+                                            }
                                         }
-                                    }
-                                ),
-                                format: .number.precision(.fractionLength(0...metric.decimals))
-                            )
-                            #if os(iOS)
-                            .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
+                                    ),
+                                    format: .number.precision(.fractionLength(0...metric.decimals))
+                                )
+                                #if os(iOS)
+                                .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 90)
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
 
-                            let unit = metric.unit(metric: unitSystem == .metric)
-                            if !unit.isEmpty {
-                                Text(unit).foregroundStyle(.secondary)
+                                let unit = metric.unit(metric: unitSystem == .metric)
+                                if !unit.isEmpty {
+                                    Text(unit).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

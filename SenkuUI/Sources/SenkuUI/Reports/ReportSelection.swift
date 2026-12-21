@@ -19,6 +19,13 @@ public struct ReportSelection: Codable, Hashable, Sendable {
     public var food = true
     public var anime = true
     public var dues = true
+    public var expenses = true
+    public var income = true
+
+    /// Whether a PDF report is written at all. Off unless switched on, so
+    /// Export Data is a backup by default; the sections below only count when
+    /// it is on.
+    public var report = false
 
     /// Charts alongside the figures. Separate from the sections rather than one
     /// per section: it is a question about how the report should look, not
@@ -47,17 +54,38 @@ public struct ReportSelection: Codable, Hashable, Sendable {
         food = try c.decodeIfPresent(Bool.self, forKey: .food) ?? true
         anime = try c.decodeIfPresent(Bool.self, forKey: .anime) ?? true
         dues = try c.decodeIfPresent(Bool.self, forKey: .dues) ?? true
+        expenses = try c.decodeIfPresent(Bool.self, forKey: .expenses) ?? true
+        income = try c.decodeIfPresent(Bool.self, forKey: .income) ?? true
         charts = try c.decodeIfPresent(Bool.self, forKey: .charts) ?? true
         backup = try c.decodeIfPresent(Bool.self, forKey: .backup) ?? true
+        report = try c.decodeIfPresent(Bool.self, forKey: .report) ?? false
+    }
+
+    /// The report switched on with every section and charts, or off with none.
+    public mutating func setReport(_ on: Bool) {
+        report = on
+        profile = on
+        weight = on
+        records = on
+        plan = on
+        workouts = on
+        water = on
+        food = on
+        anime = on
+        dues = on
+        expenses = on
+        income = on
+        charts = on
     }
 
     /// Every section off — the state the Export button refuses.
     public var isEmpty: Bool {
         !profile && !weight && !records && !plan && !workouts && !water && !food && !anime && !dues
+            && !expenses && !income
     }
 
     /// Nothing at all to share, report or backup.
-    public var producesNothing: Bool { isEmpty && !backup }
+    public var producesNothing: Bool { (!report || isEmpty) && !backup }
 
     // MARK: - Remembering
 

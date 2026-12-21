@@ -18,27 +18,19 @@ struct RestLiveActivity: Widget {
                 .padding(16)
                 .activityBackgroundTint(Color.black.opacity(0.45))
                 .activitySystemActionForegroundColor(.white)
+                // A tap anywhere but the two buttons opens the Rest screen.
+                .widgetURL(URL(string: "senku://rest"))
         } dynamicIsland: { context in
             let timer = context.state.timer
 
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Rest", systemImage: "timer")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    RestActivityControls(timer: timer, size: 44)
+                        .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    CountdownText(timer: timer)
-                        .font(.system(.title2, design: .rounded).weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(timer.tint)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 8) {
-                        ProgressBar(timer: timer)
-                        RestActivityControls()
-                    }
+                    RestReadout(timer: timer, digitSize: 36)
+                        .padding(.trailing, 4)
                 }
             } compactLeading: {
                 Image(systemName: "timer")
@@ -52,6 +44,7 @@ struct RestLiveActivity: Widget {
                 Image(systemName: "timer")
                     .foregroundStyle(timer.tint)
             }
+            .widgetURL(URL(string: "senku://rest"))
         }
     }
 }
@@ -77,30 +70,8 @@ private struct CountdownText: View {
     }
 }
 
-private struct ProgressBar: View {
-    let timer: RestTimer
-
-    var body: some View {
-        if let endsAt = timer.endsAt {
-            ProgressView(
-                timerInterval: endsAt.addingTimeInterval(-timer.duration)...endsAt,
-                countsDown: true
-            ) {
-                EmptyView()
-            } currentValueLabel: {
-                EmptyView()
-            }
-            .progressViewStyle(.linear)
-            .tint(timer.tint)
-        } else {
-            ProgressView(value: timer.isPaused ? timer.progress(at: .now) : 1)
-                .progressViewStyle(.linear)
-                .tint(timer.tint)
-        }
-    }
-}
-
-/// End and extend, from outside the app.
+/// The two round buttons, laid out like the system timer's: the action in the
+/// rest's colour, the ✕ in grey beside it.
 ///
 /// These exist because iOS never tells an app it was force quit: a rest whose
 /// app has been swiped away keeps running, with the system holding both the
@@ -108,23 +79,64 @@ private struct ProgressBar: View {
 /// to stop it except reopening the app — which is exactly what someone who just
 /// closed it does not want to do.
 private struct RestActivityControls: View {
+    let timer: RestTimer
+    var size: CGFloat = 52
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button(intent: ExtendRestIntent()) {
-                Label("+30s", systemImage: "goforward.30")
-                    .font(.caption.weight(.semibold))
-                    .frame(maxWidth: .infinity)
+                Image(systemName: "goforward.30")
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(timer.tint)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(timer.tint.opacity(0.28)))
             }
-            .tint(Senku.Palette.protein)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add 30 seconds")
 
             Button(intent: StopRestIntent()) {
-                Label("End", systemImage: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .frame(maxWidth: .infinity)
+                Image(systemName: "xmark")
+                    .font(.system(size: size * 0.38, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(.white.opacity(0.16)))
             }
-            .tint(.secondary)
+            .buttonStyle(.plain)
+            .accessibilityLabel("End rest")
         }
-        .buttonStyle(.bordered)
+    }
+}
+
+/// "Rest 2:48": the word small, the time large, both in the rest's colour.
+private struct RestReadout: View {
+    let timer: RestTimer
+    var digitSize: CGFloat = 56
+
+    /// A countdown asks for all the width it is offered, which would push the
+    /// word away from the digits; a width that fits "9:59", or "59:59" for a
+    /// long rest, keeps the two together.
+    private var digitWidth: CGFloat {
+        digitSize * (timer.duration >= 600 ? 2.65 : 2.1)
+    }
+
+    var body: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 6) {
+            Spacer(minLength: 0)
+            Text(timer.label)
+                .font(.system(size: digitSize * 0.4, weight: .medium))
+                .lineLimit(1)
+                // The word is never the one to give way: squeezed, the island
+                // cut "Rest" to "R…" and left the digits whole.
+                .fixedSize()
+                .layoutPriority(1)
+            CountdownText(timer: timer)
+                .font(.system(size: digitSize, weight: .light))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: digitWidth, alignment: .trailing)
+        }
+        .foregroundStyle(timer.tint)
     }
 }
 
@@ -132,30 +144,9 @@ private struct LockScreenView: View {
     let timer: RestTimer
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(timer.headline)
-                    .font(.caption.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.secondary)
-
-                CountdownText(timer: timer)
-                    .font(.system(size: 40, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(timer.tint)
-
-                ProgressBar(timer: timer)
-                    .padding(.top, 4)
-
-                RestActivityControls()
-                    .padding(.top, 6)
-            }
-
-            Spacer(minLength: 0)
-
-            Image(systemName: timer.isPaused ? "pause.circle.fill" : "timer")
-                .font(.system(size: 34))
-                .foregroundStyle(timer.tint)
+        HStack(alignment: .center, spacing: 12) {
+            RestActivityControls(timer: timer)
+            RestReadout(timer: timer)
         }
     }
 }
@@ -170,8 +161,8 @@ private extension RestTimer {
         return Senku.Palette.protein
     }
 
-    var headline: String {
-        if hasFinished(at: .now) { return "Rest done" }
-        return isPaused ? "Rest paused" : "Resting"
+    /// The word beside the time. A finished rest's time already says "Done".
+    var label: String {
+        isPaused && !hasFinished(at: .now) ? "Paused" : "Rest"
     }
 }

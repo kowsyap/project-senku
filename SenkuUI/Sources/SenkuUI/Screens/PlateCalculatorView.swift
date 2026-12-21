@@ -41,7 +41,7 @@ struct PlateCalculatorView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .pageBackground()
         .senkuBottomBarInset()
         .dismissableKeyboard()
         // An empty bar, which is where every load starts — and one press of
@@ -111,6 +111,8 @@ struct PlateCalculatorView: View {
                             .monospacedDigit()
                             .multilineTextAlignment(.center)
                             .fixedSize()
+                            .frame(minWidth: 80)
+                            .fieldBox(editing: isTyping, cornerRadius: 12)
 
                         Text(unit.massLabel)
                             .font(.title3.weight(.semibold))
@@ -292,7 +294,7 @@ struct PlateCalculatorView: View {
     private func perSideCard(_ load: PlateLoad) -> some View {
         Card("Per side") {
             if load.perSide.isEmpty {
-                Text("Nothing — the bar is enough.")
+                Text("Nothing. The bar is enough.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {

@@ -20,17 +20,26 @@ import SwiftUI
 /// build in which this app's own name rendered as "S(".
 struct StackedActionLabel: View {
     let title: String
-    let symbol: String
+    let icon: AnyView
 
     init(_ title: String, symbol: String) {
         self.title = title
-        self.symbol = symbol
+        self.icon = AnyView(Image(systemName: symbol))
+    }
+
+    /// With an icon drawn from more than one symbol.
+    init(_ title: String, @ViewBuilder icon: () -> some View) {
+        self.title = title
+        self.icon = AnyView(icon())
     }
 
     var body: some View {
         VStack(spacing: 1) {
-            Image(systemName: symbol)
+            // One height for every icon, tall or short, so the words
+            // beneath line up across a toolbar.
+            icon
                 .font(.system(size: 15, weight: .semibold))
+                .frame(height: 22)
             Text(title)
                 .font(.system(size: 9, weight: .semibold))
         }

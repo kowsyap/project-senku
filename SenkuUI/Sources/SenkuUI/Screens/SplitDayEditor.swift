@@ -105,7 +105,7 @@ struct SplitDayEditor: View {
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { adding = nil }
+                        CloseButton { adding = nil }
                     }
                 }
             }
@@ -124,7 +124,7 @@ struct SplitDayEditor: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { isAddingOther = false }
+                        CloseButton { isAddingOther = false }
                     }
                 }
             }
@@ -538,52 +538,57 @@ private struct ExerciseContribution: View {
 
     var body: some View {
         List {
-            Section {
-                Text(exercise.name).font(.headline)
-                if !exercise.description.isEmpty {
-                    Text(exercise.description)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+            Group {
+                Section {
+                    Text(exercise.name).font(.headline)
+                    if !exercise.description.isEmpty {
+                        Text(exercise.description)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    LabeledContent("Equipment", value: exercise.equipment.title)
                 }
-                LabeledContent("Equipment", value: exercise.equipment.title)
-            }
 
-            Section {
-                ForEach(groups) { group in
-                    let marginal = MuscleCoverage.marginalValue(
-                        of: exercise,
-                        within: within,
-                        for: group,
-                        in: catalogue
-                    )
-                    LabeledContent(group.title) {
-                        Text(marginal < 0.005 ? "nothing it does not already have" : "\(Int((marginal * 100).rounded()))%")
-                            .foregroundStyle(marginal < 0.005 ? .secondary : .primary)
+                Section {
+                    ForEach(groups) { group in
+                        let marginal = MuscleCoverage.marginalValue(
+                            of: exercise,
+                            within: within,
+                            for: group,
+                            in: catalogue
+                        )
+                        LabeledContent(group.title) {
+                            Text(marginal < 0.005 ? "nothing it does not already have" : "\(Int((marginal * 100).rounded()))%")
+                                .foregroundStyle(marginal < 0.005 ? .secondary : .primary)
+                        }
+                    }
+                } header: {
+                    Text("Dropping this would cost")
+                }
+
+                Section {
+                    ForEach(exercise.targetMuscles, id: \.self) { muscle in
+                        Text(muscle)
+                    }
+                } header: {
+                    Text("Trains")
+                } footer: {
+                    if exercise.isCustom {
+                        Text("You classified this exercise, so these figures rest on your own reading of it rather than on the catalogue.")
                     }
                 }
-            } header: {
-                Text("Dropping this would cost")
             }
-
-            Section {
-                ForEach(exercise.targetMuscles, id: \.self) { muscle in
-                    Text(muscle)
-                }
-            } header: {
-                Text("Trains")
-            } footer: {
-                if exercise.isCustom {
-                    Text("You classified this exercise, so these figures rest on your own reading of it rather than on the catalogue.")
-                }
-            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("Contribution")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
     }
@@ -691,11 +696,11 @@ struct RepTargetFields: View {
                 LabeledContent("Reps Max", value: maxReps == reps ? "—" : "\(maxReps)")
             }
         } header: {
-            if let header { Text(header) }
-        } footer: {
-            Text(maxReps > reps
-                ? "Done at \(sets) sets. Reach \(maxReps) reps on all \(sets) at one weight and the next workout offers a heavier one, back at \(reps)."
-                : "Done at \(sets) sets. Reach \(reps) reps on all \(sets) at one weight and the next workout offers a heavier one.")
+            // What the range does, behind an ⓘ rather than under the fields.
+            HStack(spacing: 4) {
+                Text(header ?? "Target")
+                InfoButton("• Hit Max on every set: go heavier.\n• Fall under Min on most sets: go lighter.")
+            }
         }
     }
 }

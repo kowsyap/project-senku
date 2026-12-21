@@ -30,10 +30,15 @@ struct WorkoutSessionView: View {
 
     var body: some View {
         List {
-            progressSection
-            checklistSection
-            finishSection
+            Group {
+                progressSection
+                checklistSection
+                finishSection
+            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle(live.dayName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -88,7 +93,7 @@ struct WorkoutSessionView: View {
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { isAdding = false }
+                        CloseButton { isAdding = false }
                     }
                 }
             }
@@ -297,6 +302,14 @@ struct WorkoutSessionView: View {
                 Image(systemName: mark(for: entry))
                     .font(.title2)
                     .foregroundStyle(markTint(for: entry))
+                    .overlay {
+                        if let filled = filledFraction(for: entry) {
+                            SetWedge(fraction: filled)
+                                .fill(markTint(for: entry))
+                                .padding(4)
+                        }
+                    }
+                    .animation(.snappy, value: entry.sets.count)
                     .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
@@ -320,10 +333,10 @@ struct WorkoutSessionView: View {
                         .foregroundStyle(entry.isSkipped ? Color.secondary : Color.primary)
                         .strikethrough(entry.isSkipped)
 
-                    if stepUp(for: entry) != nil {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .foregroundStyle(Senku.Palette.surplus)
-                            .accessibilityLabel("Ready to go heavier")
+                    if let step = stepUp(for: entry) {
+                        Image(systemName: step.symbol)
+                            .foregroundStyle(step.tint)
+                            .accessibilityLabel(step.isDown ? "Try a lighter weight" : "Ready to go heavier")
                     }
                 }
 
@@ -366,10 +379,17 @@ struct WorkoutSessionView: View {
     private func mark(for entry: WorkoutEntry) -> String {
         if entry.isDone { return "checkmark.circle.fill" }
         if entry.isSkipped { return "minus.circle" }
-        // Started but not finished: a row with two of three sets should not
-        // look like one nobody has touched.
-        if entry.hasAnyWork { return "circle.lefthalf.filled" }
+        // Started but not finished: an outline the wedge fills, a slice a set,
+        // so two of three looks two-thirds done rather than merely touched.
         return "circle"
+    }
+
+    /// How much of the circle the logged sets fill, while some but not all
+    /// are in. Nothing once it is done, skipped or untouched — the symbol
+    /// says those on its own.
+    private func filledFraction(for entry: WorkoutEntry) -> Double? {
+        guard !entry.isDone, !entry.isSkipped, !entry.sets.isEmpty else { return nil }
+        return Double(entry.sets.count) / Double(entry.setsToFinish)
     }
 
     private func markTint(for entry: WorkoutEntry) -> Color {
@@ -382,7 +402,7 @@ struct WorkoutSessionView: View {
     /// last time, which is very nearly always what you are about to do.
     private func detail(for entry: WorkoutEntry) -> String {
         if entry.isMarkedDone, entry.sets.isEmpty, entry.cardio == nil {
-            return "Done — nothing logged"
+            return "Done, nothing logged"
         }
         if let cardio = entry.cardio {
             return Display.cardio(cardio, for: library.exercise(entry.exerciseID), in: unitSystem)
@@ -463,6 +483,32 @@ struct WorkoutSessionView: View {
 /// session any more but one nobody finished — the same mark the Apple Health
 /// card questions a duration at — and a clock climbing on into the evening
 /// would only be counting the time since you went home.
+/// A pie slice from twelve o'clock, clockwise — the row's set progress.
+/// Animatable, so a logged set sweeps the next slice in.
+private struct SetWedge: Shape {
+    var fraction: Double
+
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        var path = Path()
+        path.move(to: center)
+        path.addArc(
+            center: center,
+            radius: min(rect.width, rect.height) / 2,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(-90 + 360 * min(max(fraction, 0), 1)),
+            clockwise: false
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
 private struct SessionClock: View {
     let since: Date
 
@@ -515,7 +561,10 @@ private struct SetLogger: View {
     @State private var reps: Int = 8
     @State private var seconds: TimeInterval = 60
     @State private var newRecord: PersonalRecord?
+    /// The record being celebrated, while the animation plays.
+    @State private var celebrating: PersonalRecord?
     @State private var hasSeeded = false
+    @FocusState private var weightFocused: Bool
 
     private var entry: WorkoutEntry? { workouts.live?.entry(exerciseID) }
 
@@ -548,25 +597,45 @@ private struct SetLogger: View {
                     }
                     .onDelete { offsets in
                         for index in offsets {
-                            workouts.removeSet(entry.sets[index].id, from: exerciseID, records: records)
+                            let id = entry.sets[index].id
+                            workouts.removeSet(id, from: exerciseID, records: records)
+                            // Its record is gone, so the "New record" line goes with it.
+                            if case .logged(id)? = newRecord?.source { newRecord = nil }
                         }
                     }
                 }
             }
 
-            if let standing = records.book.records(for: exerciseID).best, newRecord == nil {
+            // The record to beat, by a gold cup, and the reps this exercise
+            // aims for: the range that decides heavier or lighter next time.
+            let standing = newRecord == nil ? records.book.records(for: exerciseID).best : nil
+            if standing != nil || !isTimed {
                 Section {
-                    LabeledContent("Your record") {
-                        Text(Display.set(
-                            weightKG: standing.weightKG,
-                            reps: standing.reps,
-                            seconds: standing.seconds,
-                            in: unitSystem
-                        ))
+                    if let standing {
+                        LabeledContent {
+                            Text(Display.set(
+                                weightKG: standing.weightKG,
+                                reps: standing.reps,
+                                seconds: standing.seconds,
+                                in: unitSystem
+                            ))
                             .monospacedDigit()
+                        } label: {
+                            Label {
+                                Text("PR")
+                            } icon: {
+                                Image(systemName: "trophy.fill")
+                                    .foregroundStyle(Senku.Palette.saiyan)
+                            }
+                        }
                     }
-                } footer: {
-                    Text("Beat it here and the PR page updates itself.")
+                    if !isTimed {
+                        LabeledContent(
+                            "Reps",
+                            value: target.topReps > target.reps ? "\(target.reps)–\(target.topReps)" : "\(target.reps)"
+                        )
+                        .monospacedDigit()
+                    }
                 }
             }
 
@@ -592,7 +661,7 @@ private struct SetLogger: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
         .task {
@@ -600,6 +669,28 @@ private struct SetLogger: View {
             hasSeeded = true
             seed()
         }
+        #if os(iOS)
+        // Over everything, the navigation bar included. Presented without the
+        // cover's slide: the celebration fades itself in.
+        .fullScreenCover(item: $celebrating) { record in
+            PRCelebration(set: celebrationText(record)) {
+                var quiet = Transaction()
+                quiet.disablesAnimations = true
+                withTransaction(quiet) { celebrating = nil }
+            }
+            .presentationBackground(.clear)
+        }
+        #else
+        .overlay {
+            if let celebrating {
+                PRCelebration(set: celebrationText(celebrating)) { self.celebrating = nil }
+            }
+        }
+        #endif
+    }
+
+    private func celebrationText(_ record: PersonalRecord) -> String {
+        Display.set(weightKG: record.weightKG, reps: record.reps, seconds: record.seconds, in: unitSystem)
     }
 
     private var inputSection: some View {
@@ -608,6 +699,8 @@ private struct SetLogger: View {
                 Toggle("Added weight", isOn: $addsWeight.animation(.snappy(duration: 0.2)))
             }
             if !isBodyweight || addsWeight {
+                // No tap-anywhere here: beside − and +, a near-miss on a
+                // button would open the keyboard instead of stepping.
                 LabeledContent(isBodyweight ? "Added" : "Weight") {
                     HStack {
                         weightStepButton(-1)
@@ -625,6 +718,8 @@ private struct SetLogger: View {
                         .multilineTextAlignment(.center)
                         .monospacedDigit()
                         .frame(width: 60)
+                        .focused($weightFocused)
+                        .fieldBox(editing: weightFocused)
                         Text(unitSystem.massLabel)
                             .foregroundStyle(.secondary)
                         weightStepButton(1)
@@ -656,7 +751,7 @@ private struct SetLogger: View {
             .tint(Senku.Palette.protein)
         } footer: {
             if let stepUp, entry?.sets.isEmpty ?? true {
-                Label(stepUp.explanation(target: target, in: unitSystem), systemImage: "arrow.up.circle.fill")
+                Label(stepUp.explanation(target: target, in: unitSystem), systemImage: stepUp.symbol)
             }
         }
     }
@@ -701,10 +796,11 @@ private struct SetLogger: View {
             reps = max(1, last.reps)
             if let held = last.seconds { seconds = held }
         } else if let stepUp {
-            // Earned last time, so the next weight up is what to open on —
-            // ahead of the record, which is a figure already beaten.
+            // Earned last time, so the next weight up — or down, after a
+            // weight that was too heavy — is what to open on, ahead of the
+            // record.
             weight = converted(stepUp.toKG)
-            // Back to the bottom of the range at the new weight; a bodyweight
+            // The bottom of the range at the new weight; a bodyweight
             // movement goes one past the top instead.
             reps = stepUp.isBodyweight ? target.topReps + 1 : target.reps
         } else if let record = records.book.records(for: exerciseID).best {
@@ -741,6 +837,11 @@ private struct SetLogger: View {
 
         Feedback.control()
         newRecord = workouts.log(set, for: exerciseID, records: records)
+        if let newRecord {
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { celebrating = newRecord }
+        }
         #if os(iOS)
         // The set is done, so the rest begins: the Rest tab's own timer, at
         // the length set in Settings, counting on the lock screen while you
@@ -766,7 +867,7 @@ struct WorkoutSummaryView: View {
         }
         // A hand-ticked exercise, in the summary and in the report: said as
         // what it is, rather than dressed up as sets that were never recorded.
-        if entry.isMarkedDone { return "Done — nothing logged" }
+        if entry.isMarkedDone { return "Done, nothing logged" }
         return entry.isSkipped ? "Skipped" : "Not done"
     }
 
@@ -809,76 +910,81 @@ struct WorkoutSummaryView: View {
 
     var body: some View {
         List {
-            Section {
-                LabeledContent("Sets", value: "\(session.totalSets)")
-                LabeledContent("Moved", value: Display.mass(session.volumeKG, in: unitSystem, decimals: 0))
-                if let duration = session.duration, duration > 60 {
-                    LabeledContent("Took", value: Display.clock(duration))
-                }
-            } header: {
-                Text(session.date.formatted(date: .complete, time: .omitted))
-            }
-
-            #if os(iOS)
-            if let healthDraft {
-                HealthWorkoutSection(draft: healthDraft, unitSystem: unitSystem)
-            }
-            #endif
-
-            Section {
-                // Scored on what was performed, not what was planned — a
-                // skipped pulldown is back you did not train, and a summary
-                // that said otherwise would be flattering you with intentions.
-                ForEach(session.groups) { group in
-                    let coverage = MuscleCoverage.of(performed, for: group, in: library.catalogue)
-                    HStack(spacing: 10) {
-                        GroupGlyph(group: group, size: 22)
-                        Text(group.title)
-                        Spacer()
-                        Text("\(coverage.percentage)%")
-                            .font(.headline)
-                            .monospacedDigit()
-                            .foregroundStyle(group.tint)
+            Group {
+                Section {
+                    LabeledContent("Sets", value: "\(session.totalSets)")
+                    LabeledContent("Moved", value: Display.mass(session.volumeKG, in: unitSystem, decimals: 0))
+                    if let duration = session.duration, duration > 60 {
+                        LabeledContent("Took", value: Display.clock(duration))
                     }
+                } header: {
+                    Text(session.date.formatted(date: .complete, time: .omitted))
                 }
 
-                // The same, on the body: green for what was trained, red for
-                // what the day's groups asked for and did not get.
-                let regionCoverage = BodyMapPart.coverage(of: performed)
-                let planned = Set(session.groups)
-                VStack(spacing: 8) {
-                    BodyHighlight { part in
-                        switch part.state(coverage: regionCoverage, plannedGroups: planned) {
-                        case .trained: BodyHighlight.trained
-                        case .missed: BodyHighlight.missed
-                        case nil: nil
+                #if os(iOS)
+                if let healthDraft {
+                    HealthWorkoutSection(draft: healthDraft, unitSystem: unitSystem)
+                }
+                #endif
+
+                Section {
+                    // Scored on what was performed, not what was planned — a
+                    // skipped pulldown is back you did not train, and a summary
+                    // that said otherwise would be flattering you with intentions.
+                    ForEach(session.groups) { group in
+                        let coverage = MuscleCoverage.of(performed, for: group, in: library.catalogue)
+                        HStack(spacing: 10) {
+                            GroupGlyph(group: group, size: 22)
+                            Text(group.title)
+                            Spacer()
+                            Text("\(coverage.percentage)%")
+                                .font(.headline)
+                                .monospacedDigit()
+                                .foregroundStyle(group.tint)
                         }
                     }
-                    .frame(height: 230)
 
-                    HStack(spacing: 14) {
-                        BodyHighlightKey(color: BodyHighlight.trained, label: "Trained")
-                        BodyHighlightKey(color: BodyHighlight.missed, label: "Not trained")
+                    // The same, on the body: green for what was trained, red for
+                    // what the day's groups asked for and did not get.
+                    let regionCoverage = BodyMapPart.coverage(of: performed)
+                    let planned = Set(session.groups)
+                    VStack(spacing: 8) {
+                        BodyHighlight { part in
+                            switch part.state(coverage: regionCoverage, plannedGroups: planned) {
+                            case .trained: BodyHighlight.trained
+                            case .missed: BodyHighlight.missed
+                            case nil: nil
+                            }
+                        }
+                        .frame(height: 230)
+
+                        HStack(spacing: 14) {
+                            BodyHighlightKey(color: BodyHighlight.trained, label: "Trained")
+                            BodyHighlightKey(color: BodyHighlight.missed, label: "Not trained")
+                        }
+                    }
+                    .padding(.vertical, 6)
+                } header: {
+                    Text("What you trained")
+                }
+
+                Section("Exercises") {
+                    ForEach(session.entries) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(library.name(of: entry.exerciseID))
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(Color.primary)
+                            Text(summary(for: entry))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
-                .padding(.vertical, 6)
-            } header: {
-                Text("What you trained")
             }
-
-            Section("Exercises") {
-                ForEach(session.entries) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(library.name(of: entry.exerciseID))
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(Color.primary)
-                        Text(summary(for: entry))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle(session.dayName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -981,11 +1087,11 @@ private struct HealthWorkoutSection: View {
                 }
                 switch WorkoutEnergy.check(draft.duration) {
                 case .tooShort:
-                    Text("Under 5 minutes — set how long you actually trained.")
+                    Text("Under 5 minutes. Set how long you trained.")
                         .font(.footnote)
                         .foregroundStyle(Senku.Palette.warning)
                 case .unusuallyLong:
-                    Text("Over 3 hours — check this is the session, not when finish was tapped.")
+                    Text("Over 3 hours. Check the session length.")
                         .font(.footnote)
                         .foregroundStyle(Senku.Palette.caution)
                 case .plausible:
@@ -1068,23 +1174,27 @@ private struct CardioLogger: View {
                 }
 
                 ForEach(metrics) { metric in
-                    LabeledContent(metric.title) {
-                        HStack {
-                            TextField(
-                                metric.title,
-                                value: binding(for: metric),
-                                format: .number.precision(.fractionLength(0...metric.decimals))
-                            )
-                            #if os(iOS)
-                            .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
+                    TapToEdit { focus in
+                        LabeledContent(metric.title) {
+                            HStack {
+                                TextField(
+                                    metric.title,
+                                    value: binding(for: metric),
+                                    format: .number.precision(.fractionLength(0...metric.decimals))
+                                )
+                                #if os(iOS)
+                                .keyboardType(metric.decimals == 0 ? .numberPad : .decimalPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 90)
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
 
-                            let unit = metric.unit(metric: unitSystem == .metric)
-                            if !unit.isEmpty {
-                                Text(unit)
-                                    .foregroundStyle(.secondary)
+                                let unit = metric.unit(metric: unitSystem == .metric)
+                                if !unit.isEmpty {
+                                    Text(unit)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -1121,7 +1231,7 @@ private struct CardioLogger: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Done") { dismiss() }
+                CloseButton { dismiss() }
             }
         }
         .task {
@@ -1190,17 +1300,26 @@ enum AddedWeight {
     }
 }
 
-/// "Go heavier": the last time this exercise was done, it met the target.
+/// "Go heavier", or "go lighter": what the last time this exercise was done
+/// says about the weight.
 ///
-/// The step is the smallest one nearly every gym can make — 2.5 kg, or 5 lb —
-/// whatever the exercise. A machine with a 5 kg stack will need the figure
-/// changing, and that is one edit in the logger rather than a setting per
-/// exercise. A bodyweight movement steps up in reps instead.
+/// Heavier when it met the target — every set at the top of the range at one
+/// weight. Lighter when most sets at the heaviest weight fell short of the
+/// bottom of it. The step is the smallest one nearly every gym can make —
+/// 2.5 kg, or 5 lb — whatever the exercise. A machine with a 5 kg stack will
+/// need the figure changing, and that is one edit in the logger rather than a
+/// setting per exercise. A bodyweight movement steps up in reps instead, and
+/// never steps down.
 struct StepUp {
     let fromKG: Double
     let toKG: Double
+    /// Lighter, not heavier.
+    var isDown = false
 
     var isBodyweight: Bool { fromKG == 0 }
+
+    var symbol: String { isDown ? "arrow.down.circle.fill" : "arrow.up.circle.fill" }
+    var tint: Color { isDown ? Senku.Palette.caution : Senku.Palette.surplus }
 
     static func earned(
         for exerciseID: String,
@@ -1208,13 +1327,17 @@ struct StepUp {
         target: RepTarget,
         unitSystem: UnitSystem
     ) -> StepUp? {
-        guard let (_, last) = workouts.lastEntry(forExercise: exerciseID),
-              let top = last.earnedStepUp(for: target)
-        else { return nil }
-
-        guard top > 0 else { return StepUp(fromKG: 0, toKG: 0) }
+        guard let (_, last) = workouts.lastEntry(forExercise: exerciseID) else { return nil }
         let step = unitSystem == .metric ? 2.5 : Convert.kilograms(fromPounds: 5)
-        return StepUp(fromKG: top, toKG: top + step)
+
+        if let top = last.earnedStepUp(for: target) {
+            guard top > 0 else { return StepUp(fromKG: 0, toKG: 0) }
+            return StepUp(fromKG: top, toKG: top + step)
+        }
+        if let top = last.earnedStepDown(for: target) {
+            return StepUp(fromKG: top, toKG: max(0, top - step), isDown: true)
+        }
+        return nil
     }
 
     /// "try 42.5 kg" — short enough for the checklist row.
@@ -1223,6 +1346,9 @@ struct StepUp {
     }
 
     func explanation(target: RepTarget, in system: UnitSystem) -> String {
+        if isDown {
+            return "Last time most sets at \(Display.lifted(fromKG, in: system)) fell short of \(target.reps) reps. Go down to \(Display.lifted(toKG, in: system))."
+        }
         let hit = "Last time you did \(target.sets)×\(target.topReps)"
         return isBodyweight
             ? "\(hit). Go for more reps."

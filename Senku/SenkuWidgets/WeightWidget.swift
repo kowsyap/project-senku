@@ -17,7 +17,7 @@ struct WeightWidget: Widget {
         }
         .configurationDisplayName("Weight")
         .description("Your last reading and the trend. Tap to log one.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall])
     }
 }
 

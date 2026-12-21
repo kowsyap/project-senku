@@ -27,6 +27,18 @@ public enum Senku {
         public static let surplus = Color(red: 0.42, green: 0.75, blue: 0.50)
     }
 
+    /// One card colour for every screen, list rows included: a faint lift
+    /// off the plain page, near-black in dark mode.
+    public enum Surface {
+        public static var card: Color {
+            #if os(iOS)
+            Color(uiColor: .quaternaryLabel).opacity(0.35)
+            #else
+            Color.secondary.opacity(0.08)
+            #endif
+        }
+    }
+
     public enum Metrics {
         public static let cardCorner: CGFloat = 16
         public static let cardPadding: CGFloat = 16
@@ -145,5 +157,13 @@ extension Advisory.Severity {
         case .caution: "exclamationmark.circle.fill"
         case .info: "info.circle.fill"
         }
+    }
+}
+
+extension View {
+    /// The page behind the cards, the same plain one on every screen: black
+    /// in dark mode, white in light.
+    public func pageBackground() -> some View {
+        background(.background)
     }
 }

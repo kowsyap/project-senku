@@ -29,7 +29,8 @@ public enum DueReminders {
 
         for planned in plan.reminders {
             let content = UNMutableNotificationContent()
-            content.title = planned.title
+            // One mark for every payment, rather than one guessed from its name.
+            content.title = "💸 " + planned.title
             content.body = planned.body
             content.sound = .default
             content.threadIdentifier = "senku.due"

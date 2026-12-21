@@ -104,6 +104,69 @@ public struct LogCaloriesIntent: AppIntent {
     }
 }
 
+/// A spend, by voice: what it was and how much. The category comes from an
+/// earlier spend of the same name, else Apple Intelligence's guess, else
+/// Miscellaneous — the same order the editor uses.
+@available(iOS 17.0, *)
+public struct LogSpendIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Log a spend"
+    public static let description = IntentDescription("Adds a spend to this month's expenses.")
+    public static let openAppWhenRun = false
+
+    @Parameter(title: "Amount", controlStyle: .field, inclusiveRange: (0.01, 1_000_000),
+               requestValueDialog: "How much did you spend?")
+    public var amount: Double
+
+    @Parameter(title: "Name", requestValueDialog: "What was it for?")
+    public var name: String
+
+    @Parameter(title: "Category")
+    public var category: String?
+
+    public init() {}
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard ExtraStore.isInstalled(.expenses) else {
+            return .result(dialog: "Add Expenses in Senku's More tab first.")
+        }
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard amount > 0, !label.isEmpty else {
+            return .result(dialog: "That is not a spend I can log.")
+        }
+
+        let store = MoneyStore(.expenses)
+        let chosen = await Self.category(for: label, asked: category, in: store)
+        let before = store.limitStatuses()
+        store.save(MoneyEntry(month: .current(), name: label, category: chosen, amounts: [amount]))
+        let warning = LimitWarning.spoken(before: before, after: store.limitStatuses(), category: chosen)
+        Self.publish()
+        NotificationCenter.default.post(name: MoneyStore.changedOutside, object: nil)
+
+        let code = Locale.current.currency?.identifier ?? "USD"
+        let spoken = amount.formatted(.currency(code: code).precision(.fractionLength(0...2)))
+        let logged = "Logged \(spoken) for \(label)\(chosen.isEmpty ? "" : " in \(chosen)")."
+        return .result(dialog: IntentDialog(stringLiteral: warning.map { logged + " " + $0 } ?? logged))
+    }
+
+    @MainActor
+    private static func category(for name: String, asked: String?, in store: MoneyStore) async -> String {
+        let categories = store.categories
+        if let asked = asked?.trimmingCharacters(in: .whitespacesAndNewlines), !asked.isEmpty {
+            return categories.first { $0.caseInsensitiveCompare(asked) == .orderedSame } ?? asked
+        }
+        if let used = store.suggestions(for: name).first(where: {
+            $0.name.caseInsensitiveCompare(name) == .orderedSame && !$0.category.isEmpty
+        }) {
+            return used.category
+        }
+        if ExpenseCategoryGuesser.isAvailable, let guess = await ExpenseCategoryGuesser.guess(name, from: categories) {
+            return guess
+        }
+        return categories.contains("Miscellaneous") ? "Miscellaneous" : ""
+    }
+}
+
 @available(iOS 17.0, *)
 extension AppIntent {
     /// Everything that has to hear about a write made from outside the app.

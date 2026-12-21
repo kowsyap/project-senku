@@ -58,30 +58,32 @@ struct PlateRackEditor: View {
                         .buttonStyle(.plain)
                     }
 
-                    LabeledContent("Anything else") {
-                        HStack(spacing: 6) {
-                            TextField(
-                                "Bar",
-                                value: Binding(
-                                    get: { set.bar },
-                                    set: { plates.setBar($0, in: unitSystem) }
-                                ),
-                                format: .number.precision(.fractionLength(0...1))
-                            )
-                            #if os(iOS)
-                            .keyboardType(.decimalPad)
-                            #endif
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 70)
+                    TapToEdit { focus in
+                        LabeledContent("Anything else") {
+                            HStack(spacing: 6) {
+                                TextField(
+                                    "Bar",
+                                    value: Binding(
+                                        get: { set.bar },
+                                        set: { plates.setBar($0, in: unitSystem) }
+                                    ),
+                                    format: .number.precision(.fractionLength(0...1))
+                                )
+                                #if os(iOS)
+                                .keyboardType(.decimalPad)
+                                #endif
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 70)
+                                .focused(focus)
+                                .fieldBox(editing: focus.wrappedValue)
 
-                            Text(unitSystem.massLabel)
-                                .foregroundStyle(.secondary)
+                                Text(unitSystem.massLabel)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 } header: {
                     Text("Bar")
-                } footer: {
-                    Text("Everything below is worked out from whatever is selected here.")
                 }
 
                 Section {
@@ -109,11 +111,6 @@ struct PlateRackEditor: View {
                     }
                 } header: {
                     Text("Plates on the rack")
-                } footer: {
-                    // The figure that decides whether a small progression is
-                    // even possible — and the reason to care which small plates
-                    // the gym has.
-                    Text("Smallest change you can make to the bar: \(PlateLoad.trim(set.smallestStep)) \(unitSystem.massLabel). Plates go on in pairs, so it is twice your smallest plate.")
                 }
 
                 Section {

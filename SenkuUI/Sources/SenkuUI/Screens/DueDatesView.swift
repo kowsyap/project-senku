@@ -14,14 +14,19 @@ import SenkuCore
 /// difference between this and a calendar alarm.
 public struct DueDatesView: View {
     @Bindable private var store: DueDateStore
+    private let expenses: MoneyStore?
 
     @State private var editing: DueItem?
     @State private var isAdding = false
     @State private var deleting: DueItem?
     @State private var isShowingHistory = false
+    /// The item being ticked off with no set amount, while it asks what was paid.
+    @State private var askingPaid: DueItem?
+    @State private var paidText = ""
 
-    public init(store: DueDateStore) {
+    public init(store: DueDateStore, expenses: MoneyStore? = nil) {
         self.store = store
+        self.expenses = expenses
     }
 
     public var body: some View {
@@ -33,6 +38,8 @@ public struct DueDatesView: View {
             }
         }
         .senkuBottomBarInset()
+        // Where a paid loan or utility bill is logged — nowhere without Expenses.
+        .onAppear { store.expenses = expenses }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { isShowingHistory = true } label: {
@@ -70,6 +77,39 @@ public struct DueDatesView: View {
             }
             Button("Keep", role: .cancel) { deleting = nil }
         }
+        .alert(
+            "How much did you pay?",
+            isPresented: Binding(get: { askingPaid != nil }, set: { if !$0 { askingPaid = nil } })
+        ) {
+            TextField("Amount", text: $paidText)
+                #if os(iOS)
+                .keyboardType(.decimalPad)
+                #endif
+            Button("Done") {
+                if let askingPaid {
+                    // Read the way the phone's region writes numbers.
+                    let paid = try? Double(paidText.trimmingCharacters(in: .whitespaces), format: .number)
+                    Feedback.control()
+                    store.markDone(askingPaid.id, paid: paid.flatMap { $0 > 0 ? $0 : nil })
+                }
+                askingPaid = nil
+            }
+            Button("Cancel", role: .cancel) { askingPaid = nil }
+        } message: {
+            Text(askingPaid?.title ?? "")
+        }
+    }
+
+    /// Ticks off the next due date — asking first what was paid, when the
+    /// item has no set amount. Left blank, it is ticked off with none.
+    private func tick(_ item: DueItem) {
+        guard item.amount ?? 0 <= 0 else {
+            Feedback.control()
+            store.markDone(item.id)
+            return
+        }
+        paidText = ""
+        askingPaid = item
     }
 
     // MARK: - The list
@@ -80,74 +120,78 @@ public struct DueDatesView: View {
         let items: [DueItem]
     }
 
-    /// Two groups: what is still to pay this month — overdue included — and
-    /// everything already dealt with, waiting for its next date.
+    /// Two groups: what is to pay now — overdue, or close enough to its date
+    /// to deal with — and everything else, waiting for its next date.
     private var groups: [Group_] {
         let all = store.sorted
         return [
-            Group_(id: "month", title: "This month", items: all.filter { $0.isOpen() }),
+            Group_(id: "month", title: "To pay", items: all.filter { $0.isOpen() }),
             Group_(id: "paid", title: "Paid", items: all.filter { !$0.isOpen() }),
         ].filter { !$0.items.isEmpty }
     }
 
     private var list: some View {
         List {
-            monthTotal
+            Group {
+                monthTotal
 
-            ForEach(groups) { group in
-                Section {
-                    ForEach(group.items) { item in
-                        Button {
-                            editing = item
-                        } label: {
-                            row(item)
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .leading) {
-                            if item.isOpen() {
-                                Button {
-                                    Feedback.control()
-                                    store.markDone(item.id)
-                                } label: {
-                                    Label("Done", systemImage: "checkmark")
-                                }
-                                .tint(Senku.Palette.surplus)
-                            }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                deleting = item
+                ForEach(groups) { group in
+                    Section {
+                        ForEach(group.items) { item in
+                            Button {
+                                editing = item
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                row(item)
                             }
-                        }
-                        .contextMenu {
-                            if item.doneThrough != nil {
-                                Button {
-                                    store.undoDone(item.id)
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .leading) {
+                                if item.isOpen() {
+                                    Button {
+                                        tick(item)
+                                    } label: {
+                                        Label("Done", systemImage: "checkmark")
+                                    }
+                                    .tint(Senku.Palette.surplus)
+                                }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    deleting = item
                                 } label: {
-                                    Label("Undo last done", systemImage: "arrow.uturn.backward")
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                            .contextMenu {
+                                if item.doneThrough != nil {
+                                    Button {
+                                        store.undoDone(item.id)
+                                    } label: {
+                                        Label("Undo last payment", systemImage: "arrow.uturn.backward")
+                                    }
                                 }
                             }
                         }
+                    } header: {
+                        Text(group.title)
                     }
-                } header: {
-                    Text(group.title)
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
     }
 
     /// What this month comes to, across the top — only when something has an
     /// amount, since a total of nothing is not worth the space.
     @ViewBuilder
     private var monthTotal: some View {
-        let totals = DueMonthTotals(store.items)
+        let totals = DueTotals(store.items)
         if totals.hasAmounts {
             Section {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("LEFT TO PAY THIS MONTH")
+                        Text("LEFT TO PAY")
                             .font(.system(size: 10, weight: .heavy))
                             .foregroundStyle(.secondary)
                         Text(DueFormat.money(totals.toPay))
@@ -175,7 +219,7 @@ public struct DueDatesView: View {
 
     /// Red if any of it is overdue, orange if any is due today — the worse of
     /// the two wins — and green once nothing is left.
-    private func totalTint(_ totals: DueMonthTotals) -> Color {
+    private func totalTint(_ totals: DueTotals) -> Color {
         if totals.includesOverdue { return Senku.Palette.warning }
         if totals.includesToday { return Senku.Palette.caution }
         return totals.toPay > 0 ? Color.primary : Senku.Palette.surplus
@@ -190,8 +234,7 @@ public struct DueDatesView: View {
                 // A control, not an indicator: ticks off the due date without
                 // opening anything. Long-press the row to take it back.
                 Button {
-                    Feedback.control()
-                    store.markDone(item.id)
+                    tick(item)
                 } label: {
                     Image(systemName: "circle")
                         .font(.title2)
@@ -202,10 +245,10 @@ public struct DueDatesView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mark done")
             } else {
-                // Nothing to tick until next month comes round. A tick for
-                // what was paid this month; a plain calendar for what simply
-                // is not due yet, so it does not claim a payment never made.
-                let paid = item.wasDone() || item.isFinished
+                // Nothing to tick until its next date comes close. A tick
+                // when the last one was paid; a plain calendar for something
+                // never due yet, so it does not claim a payment never made.
+                let paid = item.doneThrough != nil || item.isFinished
                 Image(systemName: paid ? "checkmark.circle.fill" : "calendar")
                     .font(.title2)
                     .foregroundStyle(paid ? Senku.Palette.surplus : Color.secondary)
@@ -264,7 +307,7 @@ public struct DueDatesView: View {
         ContentUnavailableView {
             Label("Nothing due", systemImage: "calendar.badge.clock")
         } description: {
-            Text("Card bills, rent, renewals, deadlines — anything with a date. Repeat it monthly or yearly, and tick it off when it is done.")
+            Text("Bills, renewals and deadlines. Tick each off when it is done.")
         } actions: {
             Button("Add a Due") { isAdding = true }
                 .buttonStyle(.borderedProminent)
@@ -299,44 +342,49 @@ struct DueHistoryView: View {
 
     var body: some View {
         List {
-            ForEach(months) { month in
-                Section {
-                    ForEach(month.rows, id: \.entry.id) { row in
+            Group {
+                ForEach(months) { month in
+                    Section {
+                        ForEach(month.rows, id: \.entry.id) { row in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.item.title)
+                                        .foregroundStyle(Color.primary)
+                                    Text("Due \(DueFormat.date(row.entry.due)) · done \(DueFormat.date(row.entry.doneAt))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if let amount = row.entry.amount, amount > 0 {
+                                    Text(DueFormat.money(amount))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.primary)
+                                }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    store.removeCompletion(row.entry.id, from: row.item.id)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                    } header: {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.item.title)
-                                    .foregroundStyle(Color.primary)
-                                Text("Due \(DueFormat.date(row.entry.due)) · done \(DueFormat.date(row.entry.doneAt))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(month.id.formatted(.dateTime.month(.wide).year()))
                             Spacer()
-                            if let amount = row.entry.amount, amount > 0 {
-                                Text(DueFormat.money(amount))
+                            if month.total > 0 {
+                                Text(DueFormat.money(month.total))
                                     .monospacedDigit()
-                                    .foregroundStyle(Color.primary)
                             }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                store.removeCompletion(row.entry.id, from: row.item.id)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text(month.id.formatted(.dateTime.month(.wide).year()))
-                        Spacer()
-                        if month.total > 0 {
-                            Text(DueFormat.money(month.total))
-                                .monospacedDigit()
                         }
                     }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .overlay {
             if store.log.isEmpty {
                 ContentUnavailableView(
@@ -360,6 +408,8 @@ struct DueItemEditor: View {
 
     @State private var item: DueItem
     @State private var amountText: String
+    /// Typing a category of your own rather than picking one.
+    @State private var isCustomCategory = false
     @Bindable var store: DueDateStore
 
     private let isNew: Bool
@@ -371,6 +421,10 @@ struct DueItemEditor: View {
         if isNew, DueReminderPlan.cost(of: item) > DueReminderPlan.slotsLeft(store.items) {
             item.remindDaysBefore = []
         }
+        // "credit card" typed before the defaults existed is the default one.
+        if let named = DueItem.defaultCategories.first(where: { $0.caseInsensitiveCompare(item.category) == .orderedSame }) {
+            item.category = named
+        }
         _item = State(initialValue: item)
         _amountText = State(initialValue: item.amount.map { $0.formatted(.number.grouping(.never).precision(.fractionLength(0...2))) } ?? "")
         self.store = store
@@ -380,33 +434,41 @@ struct DueItemEditor: View {
     var body: some View {
         Form {
             Section {
-                TextField("Title — e.g. Amex bill", text: $item.title)
+                TextField("Title", text: $item.title)
                     #if os(iOS)
                     .textInputAutocapitalization(.words)
                     #endif
 
-                HStack {
-                    TextField("Category (optional)", text: $item.category)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.words)
-                        #endif
-                    if !store.categories.isEmpty {
-                        Menu {
-                            ForEach(store.categories, id: \.self) { category in
-                                Button(category) { item.category = category }
-                            }
-                        } label: {
-                            Image(systemName: "chevron.down.circle")
-                        }
-                    }
-                }
-
-                TextField("Amount (optional)", text: $amountText)
+                TextField("Amount", text: $amountText)
+                    .monospacedDigit()
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
+
+                Picker("Category", selection: categoryChoice) {
+                    Text("None").tag("")
+                    ForEach(categoryOptions, id: \.self) { Text($0).tag($0) }
+                    Text("Custom…").tag(Self.customTag)
+                }
+
+                if isCustomCategory {
+                    TextField("Category name", text: $item.category)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.words)
+                        #endif
+                }
+
+                // Yours to choose for a category of your own; the defaults
+                // decide for themselves.
+                if store.expenses != nil, item.hasCustomCategory {
+                    Toggle("Log in Expenses", isOn: $item.logsExpense)
+                }
             } header: {
                 Text("What")
+            } footer: {
+                if store.expenses != nil, !item.hasCustomCategory, item.expenseCategory != nil {
+                    Text("Logged in Expenses when paid.")
+                }
             }
 
             Section {
@@ -424,8 +486,8 @@ struct DueItemEditor: View {
                     Text("Yearly").tag(DueRepeat.years)
                 }
 
-                if item.repeats != .never {
-                    Stepper(value: $item.every, in: 1...36) {
+                if item.repeats.maxEvery > 1 {
+                    Stepper(value: $item.every, in: 1...item.repeats.maxEvery) {
                         LabeledContent("Every", value: "\(item.every) \(item.repeats.unit(item.every))")
                     }
                 }
@@ -442,10 +504,13 @@ struct DueItemEditor: View {
                     // Turning it off is always allowed; on, only while it fits.
                     .disabled(!item.remindDaysBefore.contains(0) && !fits(onTheDay: true, early: early))
 
-                Picker("Also remind", selection: earlyBinding) {
-                    Text("No").tag(0)
-                    ForEach(earlyOptions, id: \.self) { days in
-                        Text(earlyLabel(days)).tag(days)
+                // Nothing to offer for a step of three days or less.
+                if !item.earlyChoices.isEmpty {
+                    Picker("Also remind", selection: earlyBinding) {
+                        Text("No").tag(0)
+                        ForEach(earlyOptions, id: \.self) { days in
+                            Text(earlyLabel(days)).tag(days)
+                        }
                     }
                 }
 
@@ -469,19 +534,27 @@ struct DueItemEditor: View {
 
             if !isNew {
                 Section {
-                    if item.doneThrough != nil {
-                        Button("Undo last done") { item.undoDone() }
+                    // One row: undo on the left, delete on the right.
+                    // Borderless, or a list row takes both taps as one.
+                    HStack {
+                        if item.doneThrough != nil {
+                            Button("Undo last payment") { item.undoDone() }
+                                .tint(Senku.Palette.caution)
+                        }
+                        Spacer()
+                        Button("Delete", role: .destructive) {
+                            store.delete(item)
+                            dismiss()
+                        }
                     }
-                    Button(role: .destructive) {
-                        store.delete(item)
-                        dismiss()
-                    } label: {
-                        Text("Delete").frame(maxWidth: .infinity)
-                    }
+                    .buttonStyle(.borderless)
                 }
             }
         }
         .dismissableKeyboard()
+        // A shorter step can take away the early reminder that was set.
+        .onChange(of: item.repeats) { item.tidyRepeat() }
+        .onChange(of: item.every) { item.tidyRepeat() }
         .navigationTitle(isNew ? "Add a Due" : item.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -495,6 +568,32 @@ struct DueItemEditor: View {
                     .disabled(!item.isComplete)
             }
         }
+    }
+
+    // MARK: Category
+
+    private static let customTag = "\u{0}custom"
+
+    /// The defaults, then your own in use on other dues.
+    private var categoryOptions: [String] {
+        DueItem.defaultCategories + store.categories.filter { mine in
+            !DueItem.defaultCategories.contains { $0.caseInsensitiveCompare(mine) == .orderedSame }
+        }
+    }
+
+    private var categoryChoice: Binding<String> {
+        Binding(
+            get: { isCustomCategory ? Self.customTag : item.category },
+            set: { choice in
+                if choice == Self.customTag {
+                    isCustomCategory = true
+                    item.category = ""
+                } else {
+                    isCustomCategory = false
+                    item.category = choice
+                }
+            }
+        )
     }
 
     /// The earlier reminder, if one is set: 0 for none.
@@ -520,15 +619,12 @@ struct DueItemEditor: View {
         item.remindDaysBefore = [early > 0 ? early : nil, onTheDay ? 0 : nil].compactMap { $0 }
     }
 
-    /// Only the choices that fit — and whatever is already set, even if it is
-    /// an older one like "3 days before" that is no longer offered.
+    /// The choices the step allows, and of those only the ones that fit.
     private var earlyOptions: [Int] {
         let onTheDay = item.remindDaysBefore.contains(0)
-        var options = DueItem.earlyReminderChoices.filter {
+        return item.earlyChoices.filter {
             $0 == early || early > 0 || fits(onTheDay: onTheDay, early: $0)
         }
-        if early > 0, !options.contains(early) { options.append(early) }
-        return options.sorted()
     }
 
     private func earlyLabel(_ days: Int) -> String {
@@ -567,7 +663,7 @@ struct DueItemEditor: View {
     private var isFull: Bool {
         let onTheDay = item.remindDaysBefore.contains(0)
         let canAddDay = onTheDay || fits(onTheDay: true, early: early)
-        let canAddEarly = early > 0 || fits(onTheDay: onTheDay, early: 1)
+        let canAddEarly = early > 0 || item.earlyChoices.isEmpty || fits(onTheDay: onTheDay, early: 1)
         return !(canAddDay && canAddEarly)
     }
 
@@ -580,6 +676,8 @@ struct DueItemEditor: View {
         let parsed = try? Double(amountText.trimmingCharacters(in: .whitespaces), format: .number)
         item.amount = parsed.flatMap { $0 > 0 ? $0 : nil }
         item.every = max(1, item.every)
+        // At noon, so the day it falls on does not move with the time zone.
+        item.firstDue = DueItem.noon(of: item.firstDue)
 
         store.save(item)
         dismiss()

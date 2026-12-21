@@ -45,8 +45,14 @@ struct SenkuWatchApp: App {
     @State private var pendingProteinG: Double = 0
     @State private var pendingCalories: Double = 0
 
+    /// Dues and this month's spending, read only. Kept on the watch between
+    /// launches so the pages are there before the phone answers; nil while
+    /// that extra is not added on the phone, and then the page is left out.
+    @State private var dues: DuesSummary? = WatchExtrasCache.load(DuesSummary.self, "dues")
+    @State private var spend: SpendSummary? = WatchExtrasCache.load(SpendSummary.self, "spend")
+
     private enum Tab: String, Hashable {
-        case rest, plan, weight, water, food
+        case rest, plan, weight, water, food, dues, spend
 
         /// The rest timer, unless a debug build was asked for another page —
         /// which is how the watch screenshots in the README are taken:
@@ -138,6 +144,20 @@ struct SenkuWatchApp: App {
                     }
                 }
                 .tag(Tab.food)
+
+                if let spend {
+                    NavigationStack {
+                        WatchSpendView(summary: spend.isCurrent() ? spend : SpendSummary(currencyCode: spend.currencyCode))
+                    }
+                    .tag(Tab.spend)
+                }
+
+                if let dues {
+                    NavigationStack {
+                        WatchDuesView(summary: dues)
+                    }
+                    .tag(Tab.dues)
+                }
             }
             .tabViewStyle(.verticalPage)
             .task {
@@ -159,6 +179,14 @@ struct SenkuWatchApp: App {
                         intake.calories = 0
                         intake.date = .now
                     }
+                }
+                ProfileSync.shared.onDuesSummaryReceived { summary in
+                    dues = summary
+                    WatchExtrasCache.save(summary, "dues")
+                }
+                ProfileSync.shared.onSpendSummaryReceived { summary in
+                    spend = summary
+                    WatchExtrasCache.save(summary, "spend")
                 }
                 ProfileSync.shared.onWaterSummaryReceived { summary in
                     guard let summary else { return }
@@ -187,7 +215,7 @@ struct SenkuWatchApp: App {
             .onChange(of: selection) { _, tab in
                 // Opening the tab that shows the phone's numbers is the moment
                 // to make sure they are the phone's current ones.
-                if tab == .plan || tab == .weight || tab == .water || tab == .food {
+                if tab != .rest {
                     ProfileSync.shared.requestRefresh()
                 }
             }
@@ -213,6 +241,21 @@ struct SenkuWatchApp: App {
                 systemImage: "iphone.gen3",
                 description: Text("Set up your profile on iPhone first.")
             )
+        }
+    }
+}
+
+/// The last dues and spending the phone sent, kept on the watch.
+private enum WatchExtrasCache {
+    static func load<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
+        UserDefaults.standard.data(forKey: "senku.watch.\(key)").flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
+
+    static func save<T: Encodable>(_ value: T?, _ key: String) {
+        if let value, let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: "senku.watch.\(key)")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "senku.watch.\(key)")
         }
     }
 }

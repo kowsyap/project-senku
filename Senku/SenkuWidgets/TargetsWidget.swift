@@ -19,6 +19,8 @@ struct TargetsWidget: Widget {
         StaticConfiguration(kind: "SenkuTargets", provider: TargetsProvider()) { entry in
             TargetsWidgetEntryView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
+                // Calories and macros are tracked against on the Food screen.
+                .widgetURL(URL(string: "senku://food"))
         }
         .configurationDisplayName("Daily targets")
         .description("Your calories and macros for the day.")

@@ -2,6 +2,14 @@ import SwiftUI
 
 /// A titled container. Used instead of `GroupBox`, which is unavailable on watchOS.
 public struct Card<Content: View>: View {
+    private var cardFill: AnyShapeStyle {
+        #if os(watchOS)
+        AnyShapeStyle(.quaternary.opacity(0.35))
+        #else
+        AnyShapeStyle(Senku.Surface.card)
+        #endif
+    }
+
     private let title: String?
     private let footnote: String?
     private let content: Content
@@ -38,7 +46,7 @@ public struct Card<Content: View>: View {
         .padding(Senku.Metrics.cardPadding)
         .background(
             RoundedRectangle(cornerRadius: Senku.Metrics.cardCorner, style: .continuous)
-                .fill(.quaternary.opacity(0.35))
+                .fill(cardFill)
         )
     }
 }

@@ -150,6 +150,23 @@ struct SenkuShortcuts: AppShortcutsProvider {
         )
 
         AppShortcut(
+            intent: LogSpendIntent(),
+            phrases: [
+                // App name first, for the same "log in" reason as protein.
+                "\(.applicationName) add a spend",
+                "\(.applicationName) log a spend",
+                "\(.applicationName) add an expense",
+                "\(.applicationName) log an expense",
+                "\(.applicationName) I spent money",
+                "Add a spend in \(.applicationName)",
+                "Add an expense in \(.applicationName)",
+                "Record a spend in \(.applicationName)"
+            ],
+            shortTitle: "Log spend",
+            systemImageName: "creditcard"
+        )
+
+        AppShortcut(
             intent: StartRestIntent(),
             phrases: [
                 "Start a rest in \(.applicationName)",

@@ -35,7 +35,7 @@ public struct StopRestIntent: LiveActivityIntent {
         timer.reset()
 
         RestTimerStore.clear()
-        RestActivityController.shared.end(dismissing: .immediate)
+        await RestActivityController.shared.endNow(dismissing: .immediate)
         RestChime.cancel()
         #if canImport(UserNotifications)
         RestNotifications.cancel()
@@ -66,7 +66,7 @@ public struct ExtendRestIntent: LiveActivityIntent {
 
         timer.extend(by: 30, at: .now)
         RestTimerStore.save(timer)
-        RestActivityController.shared.sync(with: timer)
+        await RestActivityController.shared.updateNow(with: timer)
         RestChime.sync(with: timer)
         #if canImport(UserNotifications)
         RestNotifications.sync(with: timer)

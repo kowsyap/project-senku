@@ -85,8 +85,8 @@ public enum WeightReminder {
         let centre = UNUserNotificationCenter.current()
 
         let content = UNMutableNotificationContent()
-        content.title = "Weigh in"
-        content.body = "Same time, same scales — it is the consistency that makes the trend mean anything."
+        content.title = "⚖️ Weigh in"
+        content.body = "Same time, every day for a consistent trend."
         content.sound = .default
 
         let calendar = Calendar.current

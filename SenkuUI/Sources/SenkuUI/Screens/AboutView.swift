@@ -15,6 +15,7 @@ struct AboutView: View {
     static let repository = URL(string: "https://github.com/kowsyap/project-senku")!
     static let issues = URL(string: "https://github.com/kowsyap/project-senku/issues")!
     static let license = URL(string: "https://github.com/kowsyap/project-senku/blob/main/LICENSE")!
+    static let repdb = URL(string: "https://repdb.co")!
 
     @State private var isShowingNotice = false
 
@@ -27,92 +28,111 @@ struct AboutView: View {
 
     var body: some View {
         List {
-            Section {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image("SenkuMark", bundle: .module)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: 44)
-                        Text("SENKU")
-                            .font(.system(size: 28, weight: .black, design: .rounded))
-                            .tracking(1.6)
-                    }
-                    Text("Strength · Energy · Nutrition · Knowledge · Utility")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(version)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowBackground(Color.clear)
-            }
-
-            Section {
-                Link(destination: Self.repository) {
-                    Label("View on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-                }
-                Link(destination: Self.issues) {
-                    Label("Report a problem", systemImage: "exclamationmark.bubble")
-                }
-            } header: {
-                Text("Made by kowsyap")
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-
-            Section {
-                // One row, so the list draws no lines between the points.
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Everything you log stays on this iPhone and your Apple Watch. There is no account, no cloud and no tracking.")
-                        .font(.subheadline)
-                    bullet("Apple Health: Senku only writes what you switch on, and never reads.")
-                    bullet("Food photos are read on your iPhone by Apple Intelligence. If you switch on Gemini under Photo reading, the photo or label text goes to Google instead.")
-                    bullet("Anime posters load from the addresses you add.")
-                }
-                .padding(.vertical, 4)
-            } header: {
-                Text("Your data")
-            }
-
-            Section {
-                Text("Senku's numbers are estimates from published formulas. Each one says where it came from, but none of it replaces a doctor. Talk to one before an aggressive diet or training plan.")
-                    .font(.subheadline)
-            } header: {
-                Text("Not medical advice")
-            }
-
-            Section {
-                Text("Senku is open source under the MIT License. The icon artwork is not covered and belongs to its respective owners.")
-                    .font(.subheadline)
-                Link(destination: Self.license) {
-                    Label("Read the license", systemImage: "doc.text")
-                }
-            } header: {
-                Text("License")
-            }
-
-            Section {
-                DisclosureGroup(isExpanded: $isShowingNotice) {
-                    Text(Self.reflowed(Self.bodyHighlighterNotice))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .padding(.vertical, 4)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("react-native-body-highlighter")
-                            .font(.subheadline.weight(.semibold))
-                        Text("The front and back body figures · MIT License")
+            Group {
+                Section {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image("SenkuMark", bundle: .module)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: 44)
+                            Text("SENKU")
+                                .font(.system(size: 28, weight: .black, design: .rounded))
+                                .tracking(1.6)
+                        }
+                        Text("Strength · Energy · Nutrition · Knowledge · Utility")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        Text(version)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
                 }
-            } header: {
-                Text("Acknowledgements")
+
+                Section {
+                    Link(destination: Self.repository) {
+                        Label("View on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                    Link(destination: Self.issues) {
+                        Label("Report a problem", systemImage: "exclamationmark.bubble")
+                    }
+                } header: {
+                    Text("Made by kowsyap")
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+
+                Section {
+                    // One row, so the list draws no lines between the points.
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Everything you log stays on this iPhone and your Apple Watch. There is no account, no cloud and no tracking.")
+                            .font(.subheadline)
+                        bullet("Apple Health: Senku only writes what you switch on, and never reads.")
+                        bullet("Food photos are read on your iPhone by Apple Intelligence. If you switch on Gemini under Photo reading, the photo or label text goes to Google instead.")
+                        bullet("Progress photos stay inside Senku, never in your photo library or the JSON backup. Export them from Weight ▸ Evolution.")
+                        bullet("Anime posters load from the addresses you add.")
+                        bullet("Exercise pictures load from RepDB the first time you open an exercise, then stay on this iPhone.")
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Your data")
+                }
+
+                Section {
+                    Text("Senku's numbers are estimates from published formulas. Each one says where it came from, but none of it replaces a doctor. Talk to one before an aggressive diet or training plan.")
+                        .font(.subheadline)
+                } header: {
+                    Text("Not medical advice")
+                }
+
+                Section {
+                    Text("Senku is open source under the MIT License. The icon artwork is not covered and belongs to its respective owners.")
+                        .font(.subheadline)
+                    Link(destination: Self.license) {
+                        Label("Read the license", systemImage: "doc.text")
+                    }
+                } header: {
+                    Text("License")
+                }
+
+                Section {
+                    DisclosureGroup(isExpanded: $isShowingNotice) {
+                        Text(Self.reflowed(Self.bodyHighlighterNotice))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .padding(.vertical, 4)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("react-native-body-highlighter")
+                                .font(.subheadline.weight(.semibold))
+                            Text("The front and back body figures · MIT License")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    // Their free tier's one condition: this credit, visible.
+                    Link(destination: Self.repdb) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("RepDB")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                            Text("Exercise data by RepDB (repdb.co)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Acknowledgements")
+                }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("About")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

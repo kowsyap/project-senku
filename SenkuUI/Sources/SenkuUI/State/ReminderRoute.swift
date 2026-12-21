@@ -40,8 +40,22 @@ public enum ReminderRoute: String, Sendable {
         return nil
     }
 
+    nonisolated(unsafe) private static var pending: ReminderRoute?
+    private static let lock = NSLock()
+
+    /// Kept as well as posted: a tap that launched the app arrives before the
+    /// screen that listens for it, and would otherwise be lost.
     public func post() {
+        Self.lock.withLock { Self.pending = self }
         NotificationCenter.default.post(name: Self.didTap, object: self)
+    }
+
+    /// The tap not yet acted on, once.
+    public static func takePending() -> ReminderRoute? {
+        lock.withLock {
+            defer { pending = nil }
+            return pending
+        }
     }
 }
 #endif

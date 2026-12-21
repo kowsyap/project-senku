@@ -7,9 +7,9 @@ import UniformTypeIdentifiers
 /// from a coach, a list in Notes.
 ///
 /// Importing comes first, because most visits are a return with the file in
-/// hand. Below it, the two ways to make one: a prompt for any AI chat, and the
-/// skill — the same instructions with the exercise list and a checker — for an
-/// AI that reads files. Both are built from this app's own catalogue and your
+/// hand. Below it, the ways to get one from an AI: a prompt to make a plan, a
+/// prompt to convert one, and the skill, published on its own for AIs that
+/// take skills. The prompts are built from this app's own catalogue and your
 /// own exercises when you ask for them, so neither can be out of date.
 struct PlanImportView: View {
     @Bindable var store: TrainingPlanStore
@@ -18,43 +18,51 @@ struct PlanImportView: View {
     @State private var isPicking = false
     @State private var preview: PlanImportPreview?
     @State private var failure: String?
-    @State private var files: (prompt: URL, skill: URL)?
+    @State private var files: (make: URL, convert: URL)?
     @State private var copied = false
     @State private var imported: String?
-    @State private var converter: Converter = .prompt
-    @State private var isSavingSkill = false
+    @State private var converter: Converter = .make
+    @AppStorage("senku.planImport.chat.v1", store: SenkuStorage.shared)
+    private var chat: PlanConverter.Chat = .claude
+    @Environment(\.openURL) private var openURL
 
     enum Converter: String, CaseIterable, Identifiable {
-        case prompt, skill
+        case make, convert, skill
 
         var id: String { rawValue }
 
         var title: String {
             switch self {
-            case .prompt: "AI prompt"
+            case .make: "Generate"
+            case .convert: "Convert"
             case .skill: "AI skill"
             }
         }
 
         var subtitle: String {
             switch self {
-            case .prompt: "Any AI chat"
-            case .skill: "Any AI that supports skills"
+            case .make: "Generate a new workout plan using any AI chat"
+            case .convert: "Convert a plan you already have using any AI chat"
+            case .skill: "Use the skill to generate or convert the workout plan"
             }
         }
 
         var steps: [String] {
             switch self {
-            case .prompt: [
-                "Copy the prompt, or share it as a file.",
-                "Paste it into an AI chat.",
-                "Attach your plan — PDF, Excel, Word, a photo or text.",
+            case .make: [
+                "Ask Claude, ChatGPT or Gemini, or copy the prompt into any AI chat.",
+                "Answer its questions.",
+                "Import the .json it gives you.",
+            ]
+            case .convert: [
+                "Ask Claude, ChatGPT or Gemini, or copy the prompt into any AI chat.",
+                "Attach your plan: PDF, Excel, Word, a photo or text.",
                 "Import the .json it gives you.",
             ]
             case .skill: [
-                "Download the skill — one zip, kept as it is.",
-                "Install the skill into your AI.",
-                "Type /senku-plan and attach your plan — PDF, Excel, Word, a photo or text.",
+                "Open the skill page and download senku-plan.zip.",
+                "Install it in your AI. The page shows how.",
+                "Type /senku-plan, then ask for a plan or attach yours.",
                 "Import the .json it gives you.",
             ]
             }
@@ -63,34 +71,33 @@ struct PlanImportView: View {
 
     var body: some View {
         List {
-            Section {
-                Button {
-                    isPicking = true
-                } label: {
-                    Label("Import plan (.json)", systemImage: "square.and.arrow.down")
-                        .font(.headline)
+            Group {
+                Section {
+                    Button {
+                        isPicking = true
+                    } label: {
+                        Label("Import plan (.json)", systemImage: "square.and.arrow.down")
+                            .font(.headline)
+                    }
                 }
-            }
 
-            converterCard
+                converterCard
+            }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         // Clear of the floating tab bar, like every other page under it.
         .senkuBottomBarInset()
-        .navigationTitle("Import a Plan")
+        .navigationTitle("Plan Builder")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task {
             // Built on arrival, from what the app has now — your own
             // exercises included — and not again while the page is open.
-            if files == nil { files = try? PlanConverter.files(own: library.custom) }
+            if files == nil { files = try? PlanConverter.files(own: library.custom, aboutMe: aboutMe) }
         }
-        .fileExporter(
-            isPresented: $isSavingSkill,
-            document: ZipDocument(url: files?.skill),
-            contentType: .zip,
-            defaultFilename: "senku-plan"
-        ) { _ in }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.json, .plainText, .text]) { result in
             read(result)
         }
@@ -119,17 +126,6 @@ struct PlanImportView: View {
         } message: {
             Text(imported ?? "")
         }
-    }
-
-    /// Icon and word drawn side by side by hand: inside a list row, a
-    /// prominent button's `Label` was showing the word without the icon.
-    private func buttonLabel(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-            Text(title)
-        }
-        .font(.body.weight(.semibold))
-        .frame(maxWidth: .infinity)
     }
 
     /// The two ways to make a file, as one card: the prompt for any AI chat,
@@ -163,7 +159,7 @@ struct PlanImportView: View {
 
                 Group {
                     switch converter {
-                    case .prompt: promptActions
+                    case .make, .convert: promptActions
                     case .skill: skillActions
                     }
                 }
@@ -176,7 +172,7 @@ struct PlanImportView: View {
             // rather than a section's gap away from it.
             VStack(alignment: .leading, spacing: 4) {
                 Text("Don’t have a file yet?")
-                Text("Turn any plan into a JSON file with AI.")
+                Text("Generate or convert a plan with AI.")
                     .font(.subheadline)
                     .textCase(nil)
                     .foregroundStyle(.secondary)
@@ -184,50 +180,145 @@ struct PlanImportView: View {
         }
     }
 
-    @ViewBuilder
+    /// Pick a chat, then ask it — or copy or share the whole prompt for any
+    /// other. Drawn as one panel of rounded rectangles: the chats on the
+    /// left, the actions on the right.
     private var promptActions: some View {
-        HStack(spacing: 10) {
-            Button {
-                copyPrompt()
-            } label: {
-                buttonLabel(copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc")
-            }
-            .buttonStyle(.borderedProminent)
-
-            if let files {
-                ShareLink(item: files.prompt) {
-                    buttonLabel("Share", symbol: "square.and.arrow.up")
+        VStack(alignment: .trailing, spacing: 10) {
+            HStack(spacing: 4) {
+                ForEach(PlanConverter.Chat.allCases) { option in
+                    Button {
+                        withAnimation(.snappy) { chat = option }
+                    } label: {
+                        // Marks only: the Ask button below names the chosen one.
+                        Image(option.mark, bundle: .module)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 20, height: 20)
+                            .padding(.horizontal, 12)
+                            .frame(height: 38)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(chat == option ? Color.primary : .clear)
+                            )
+                            .foregroundStyle(chat == option ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(option.name)
+                    .accessibilityAddTraits(chat == option ? .isSelected : [])
                 }
-                .buttonStyle(.bordered)
             }
+            .padding(4)
+            .background(roundedBox(radius: 14))
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .trailing)
+
+            HStack(spacing: 8) {
+                Button(action: copyPrompt) {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 48, height: 48)
+                        .background(roundedBox(radius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copied ? "Copied" : "Copy prompt")
+
+                if let files {
+                    ShareLink(item: converter == .make ? files.make : files.convert) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 48, height: 48)
+                            .background(roundedBox(radius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Share prompt")
+                }
+
+                Spacer(minLength: 0)
+
+                Button(action: ask) {
+                    HStack(spacing: 10) {
+                        Text("Ask \(chat.name)")
+                            .font(.body.weight(.semibold))
+                        Image(systemName: "arrow.up.right")
+                            .font(.footnote.weight(.bold))
+                            .frame(width: 30, height: 30)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(RootView.Tab.workout.tint)
+                            )
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, 9)
+                    .frame(minHeight: 48)
+                    .foregroundStyle(.background)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color.primary)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            .foregroundStyle(.primary)
         }
     }
 
-    @ViewBuilder
-    private var skillActions: some View {
-        if let files {
-            HStack(spacing: 10) {
-                // Straight to Files, which is where a download belongs; Share
-                // is for sending it on — AirDrop to a Mac, Mail, an AI app.
-                Button {
-                    isSavingSkill = true
-                } label: {
-                    buttonLabel("Download", symbol: "arrow.down.circle")
-                }
-                .buttonStyle(.borderedProminent)
+    /// A rounded rectangle with a hairline border, the panel's one shape.
+    private func roundedBox(radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
+    }
 
-                ShareLink(item: files.skill) {
-                    buttonLabel("Share", symbol: "square.and.arrow.up")
-                }
-                .buttonStyle(.bordered)
+    /// Opens the chat with the short prompt typed in. Copied too, since not
+    /// every chat keeps a prompt given in a link — then it is one paste away.
+    private func ask() {
+        let kind: PlanConverter.Kind = converter == .make ? .make : .convert
+        let text = PlanConverter.linkPrompt(kind, own: library.custom, aboutMe: kind == .make ? aboutMe : nil)
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #endif
+        Feedback.control()
+        if let url = chat.url(for: text) { openURL(url) }
+    }
+
+    /// What the profile already says, for the make prompt.
+    private var aboutMe: String? {
+        PlanConverter.aboutMe(ProfileStore().profile)
+    }
+
+    private var skillActions: some View {
+        Button {
+            openURL(PlanConverter.skillPage)
+        } label: {
+            HStack(spacing: 10) {
+                Text("Open skill page")
+                    .font(.body.weight(.semibold))
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote.weight(.bold))
+                    .frame(width: 30, height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(RootView.Tab.workout.tint)
+                    )
             }
-        } else {
-            ProgressView().frame(maxWidth: .infinity)
+            .padding(.leading, 16)
+            .padding(.trailing, 9)
+            .frame(minHeight: 48)
+            .foregroundStyle(.background)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.primary)
+            )
         }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private func copyPrompt() {
-        guard let text = try? PlanConverter.prompt(own: library.custom) else { return }
+        let kind: PlanConverter.Kind = converter == .make ? .make : .convert
+        guard let text = try? PlanConverter.prompt(kind, own: library.custom, aboutMe: kind == .make ? aboutMe : nil) else { return }
         #if os(iOS)
         UIPasteboard.general.string = text
         #elseif os(macOS)
@@ -275,68 +366,81 @@ struct PlanImportPreviewSheet: View {
 
     var body: some View {
         List {
-            Section {
-                HStack(spacing: 0) {
-                    figure("\(plan.days.count)", label: plan.days.count == 1 ? "day" : "days")
-                    Divider().frame(height: 34)
-                    figure(plan.target.text, label: "target")
-                    Divider().frame(height: 34)
-                    figure("\(Set(plan.days.flatMap(\.exerciseIDs)).count)", label: "exercises")
-                }
-                .padding(.vertical, 4)
-            }
-
-            if !preview.problems.isEmpty {
+            Group {
                 Section {
-                    ForEach(preview.problems, id: \.self) { problem in
-                        Label(problem, systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Senku.Palette.caution)
+                    HStack(spacing: 0) {
+                        figure("\(plan.days.count)", label: plan.days.count == 1 ? "day" : "days")
+                        Divider().frame(height: 34)
+                        figure(plan.target.text, label: "target")
+                        Divider().frame(height: 34)
+                        figure("\(Set(plan.days.flatMap(\.exerciseIDs)).count)", label: "exercises")
                     }
-                } header: {
-                    Text("Will be skipped")
-                } footer: {
-                    Text("Paste these back to the AI that made the file and ask it to fix them — or import anyway and add them yourself.")
+                    .padding(.vertical, 4)
                 }
-            }
 
-            ForEach(plan.days) { day in
-                Section {
-                    dayHeader(day)
-                    ForEach(day.exerciseIDs, id: \.self) { id in
-                        exerciseRow(id, on: day)
+                if !preview.problems.isEmpty {
+                    Section {
+                        ForEach(preview.problems, id: \.self) { problem in
+                            Label(problem, systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(Senku.Palette.caution)
+                        }
+                    } header: {
+                        Text("Will be skipped")
+                    } footer: {
+                        Text("Ask the AI that made the file to fix these, or import anyway and add them yourself.")
                     }
                 }
-            }
 
-            if !plan.untrainedGroups.isEmpty {
-                Section {
-                    HStack(spacing: 6) {
-                        ForEach(plan.untrainedGroups) { GroupGlyph(group: $0, size: 22) }
+                ForEach(plan.days) { day in
+                    Section {
+                        dayHeader(day)
+                        ForEach(day.exerciseIDs, id: \.self) { id in
+                            exerciseRow(id, on: day)
+                        }
                     }
-                } header: {
-                    Text("Not in this week")
                 }
-            }
 
-            if !preview.newExercises.isEmpty {
-                Section {
-                    ForEach(preview.newExercises, id: \.self) { Text($0) }
-                } header: {
-                    Text("New exercises")
-                } footer: {
-                    Text("Not in Senku’s list, so they are added as your own.")
+                if !plan.untrainedGroups.isEmpty {
+                    Section {
+                        HStack(spacing: 6) {
+                            ForEach(plan.untrainedGroups) { GroupGlyph(group: $0, size: 22) }
+                        }
+                    } header: {
+                        Text("Not in this week")
+                    }
                 }
-            }
 
-            if !preview.ignoredSections.isEmpty {
-                Section {
-                    Text("This file also has \(preview.ignoredSections.joined(separator: ", ")). Only the plan is imported here.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if !preview.newExercises.isEmpty {
+                    Section {
+                        ForEach(preview.newExercises, id: \.self) { Text($0) }
+                    } header: {
+                        Text("New exercises")
+                    } footer: {
+                        Text("Not in Senku’s list, so they are added as your own.")
+                    }
+                }
+
+                if preview.madeWithOtherCatalogue {
+                    Section {
+                        Text("Made with an older exercise list. A skipped name may have changed since.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if !preview.ignoredSections.isEmpty {
+                    Section {
+                        Text("This file also has \(preview.ignoredSections.joined(separator: ", ")). Only the plan is imported here.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+            .listRowBackground(Senku.Surface.card)
         }
+        .scrollContentBackground(.hidden)
+        .pageBackground()
         .navigationTitle("Preview")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -461,22 +565,4 @@ struct PlanImportPreviewSheet: View {
     }
 }
 
-/// The skill zip, for the save dialog.
-struct ZipDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.zip]
-
-    let data: Data
-
-    init(url: URL?) {
-        data = url.flatMap { try? Data(contentsOf: $0) } ?? Data()
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
 #endif

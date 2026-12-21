@@ -35,6 +35,22 @@ public final class RestActivityController: @unchecked Sendable {
 
     private init() {}
 
+    /// The activity on screen: the one this process started, else one a
+    /// previous run of the app left behind.
+    ///
+    /// The lock screen's buttons run in a freshly woken app far more often
+    /// than in the one that started the rest — after a swipe from the
+    /// switcher, or once iOS has reclaimed it. Remembering only what this
+    /// process started meant such a run saw no activity at all: End had
+    /// nothing to end, and +30s tried to start a second one from the
+    /// background, which iOS refuses. So both buttons did nothing.
+    private var current: Activity<RestActivityAttributes>? {
+        if let activity { return activity }
+        let found = Activity<RestActivityAttributes>.activities.first
+        activity = found
+        return found
+    }
+
     /// Whether the user has Live Activities switched on for Senku. There is no
     /// permission prompt to trigger; it is a Settings toggle, so the only
     /// correct response to `false` is to carry on silently.
@@ -64,7 +80,7 @@ public final class RestActivityController: @unchecked Sendable {
             staleDate: timer.endsAt?.addingTimeInterval(60)
         )
 
-        if let activity {
+        if let activity = current {
             Task { await activity.update(content) }
         } else {
             activity = try? Activity.request(
@@ -77,9 +93,31 @@ public final class RestActivityController: @unchecked Sendable {
 
     /// Dismisses the activity.
     public func end(dismissing policy: ActivityUIDismissalPolicy = .default) {
-        guard let activity else { return }
-        self.activity = nil
-        Task { await activity.end(nil, dismissalPolicy: policy) }
+        Task { await endNow(dismissing: policy) }
+    }
+
+    /// Ends every rest activity, and returns once they are gone — for an
+    /// intent, whose process may be suspended the moment `perform` returns.
+    public func endNow(dismissing policy: ActivityUIDismissalPolicy = .default) async {
+        activity = nil
+        for activity in Activity<RestActivityAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: policy)
+        }
+    }
+
+    /// Updates the activity on screen, and returns once it has — for an
+    /// intent. Never starts one: from the lock screen there is nothing to
+    /// start, and iOS would refuse from the background anyway.
+    public func updateNow(with timer: RestTimer) async {
+        guard let activity = current else { return }
+        guard !timer.isIdle else {
+            await endNow(dismissing: .immediate)
+            return
+        }
+        await activity.update(ActivityContent(
+            state: RestActivityAttributes.ContentState(timer: timer),
+            staleDate: timer.endsAt?.addingTimeInterval(60)
+        ))
     }
 }
 #endif
