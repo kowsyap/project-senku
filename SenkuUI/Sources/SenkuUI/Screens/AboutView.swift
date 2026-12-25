@@ -72,7 +72,7 @@ struct AboutView: View {
                         bullet("Apple Health: Senku only writes what you switch on, and never reads.")
                         bullet("Food photos are read on your iPhone by Apple Intelligence. If you switch on Gemini under Photo reading, the photo or label text goes to Google instead.")
                         bullet("Progress photos stay inside Senku, never in your photo library or the JSON backup. Export them from Weight ▸ Evolution.")
-                        bullet("Anime posters load from the addresses you add.")
+                        bullet("If you switch on title suggestions, what you type as a watchlist title goes to TMDB. Posters load from TMDB or the addresses you add.")
                         bullet("Exercise pictures load from RepDB the first time you open an exercise, then stay on this iPhone.")
                     }
                     .padding(.vertical, 4)
@@ -124,6 +124,15 @@ struct AboutView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+
+                    // TMDB's terms ask for this notice, word for word.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("TMDB")
+                            .font(.subheadline.weight(.semibold))
+                        Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 } header: {
                     Text("Acknowledgements")

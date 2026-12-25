@@ -49,7 +49,10 @@ public struct AnimeView: View {
     }
 
     private var shown: [AnimeEntry] {
-        store.list(search: search, status: status, screen: current?.id, sort: sort, reversed: reversed)
+        let all = store.list(search: search, status: status, screen: current?.id, sort: sort, reversed: reversed)
+        // All is what you have started; a search still finds everything.
+        guard status == nil, search.trimmingCharacters(in: .whitespaces).isEmpty else { return all }
+        return all.filter { $0.status.isStarted }
     }
 
     public var body: some View {
@@ -181,10 +184,11 @@ public struct AnimeView: View {
         .environment(\.watchlistMotionHeld, isListScrolling || isTypingSearch)
     }
 
-    /// Gallery or list, as picked in the sort panel, for every filter and
-    /// search alike: shelves by genre, or a plain list.
+    /// Gallery or list, as picked in the sort panel, but only under All. A
+    /// status filter is always a list: with a few titles, each repeated on
+    /// every genre shelf it names, shelves look broken.
     private var isCatalogue: Bool {
-        !prefersList && !shown.isEmpty
+        status == nil && !prefersList && !shown.isEmpty
     }
 
     /// One shelf per genre, the fullest first. A title sits on every shelf its
@@ -296,7 +300,9 @@ public struct AnimeView: View {
 
     private var pillItems: [Pill] {
         var pills = [Pill(
-            id: "all", title: "All", count: store.count(on: current?.id), isOn: status == nil,
+            id: "all", title: "All",
+            count: store.entries.filter { $0.isOn(current?.id) && $0.status.isStarted }.count,
+            isOn: status == nil,
             tint: Senku.Palette.protein
         ) { status = nil }]
 
@@ -486,10 +492,13 @@ public struct AnimeView: View {
                 .accessibilityLabel(reversed ? "Reversed order" : "Normal order")
 
                 quickSwitch(
-                    prefersList ? "list.bullet" : "square.grid.2x2",
-                    label: prefersList ? "List" : "Gallery",
-                    isOn: prefersList
+                    (prefersList || status != nil) ? "list.bullet" : "square.grid.2x2",
+                    label: (prefersList || status != nil) ? "List" : "Gallery",
+                    isOn: prefersList || status != nil
                 ) { prefersList.toggle() }
+                // Only All has a gallery; the other filters are lists.
+                .disabled(status != nil)
+                .opacity(status != nil ? 0.4 : 1)
 
             }
 
@@ -632,6 +641,8 @@ struct AnimeEditor: View {
     /// comes back when the picture is tapped to change it.
     @State private var posterLoaded = false
     @State private var isChangingPoster = false
+    @State private var lookup = TitleLookup()
+    @FocusState private var isTitleFocused: Bool
     @Bindable var store: AnimeStore
 
     private let isNew: Bool
@@ -642,6 +653,18 @@ struct AnimeEditor: View {
         _detailBySeason = State(initialValue: entry.isDetailed)
         self.store = store
         self.isNew = isNew
+    }
+
+    /// Fills the editor from a suggestion and puts the list away.
+    private func pick(_ match: TitleMatch) {
+        lookup.picked(match)
+        isTitleFocused = false
+        withAnimation(.snappy) {
+            match.fill(&entry)
+            genreText = entry.genres.joined(separator: ", ")
+            isChangingPoster = false
+        }
+        Feedback.control()
     }
 
     /// The score and its word above a ruler from 1 to 10.
@@ -682,18 +705,7 @@ struct AnimeEditor: View {
 
     var body: some View {
         Form {
-            Section {
-                TextField("Title", text: $entry.title)
-                    #if os(iOS)
-                    .textInputAutocapitalization(.words)
-                    #endif
-
-                TextField("Genres, separated by commas", text: $genreText)
-                    #if os(iOS)
-                    .textInputAutocapitalization(.words)
-                    #endif
-            }
-
+            // First, because it decides whether suggestions are films or shows.
             Section {
                 Picker("Kind", selection: $entry.isMovie) {
                     Text("Series").tag(false)
@@ -702,7 +714,41 @@ struct AnimeEditor: View {
                 .pickerStyle(.segmented)
                 .onChange(of: entry.isMovie) { _, isMovie in
                     if isMovie { entry.status = entry.status.asFilm }
+                    if isTitleFocused || !lookup.suggestions.isEmpty {
+                        lookup.search(entry.title, isMovie: isMovie, now: true)
+                    }
                 }
+            }
+
+            Section {
+                TextField("Title", text: $entry.title)
+                    .focused($isTitleFocused)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.words)
+                    #endif
+                    .onChange(of: entry.title) { _, title in
+                        // Only typing searches: opening a saved title does not.
+                        if isTitleFocused { lookup.search(title, isMovie: entry.isMovie) }
+                    }
+                    .onChange(of: isTitleFocused) { _, focused in
+                        if !focused { lookup.clear() }
+                    }
+
+                ForEach(lookup.suggestions) { match in
+                    Button { pick(match) } label: { TitleSuggestionRow(match: match) }
+                        .buttonStyle(.plain)
+                }
+
+                if let failure = lookup.failure {
+                    Text(failure.message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                TextField("Genres, separated by commas", text: $genreText)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.words)
+                    #endif
             }
 
             Section {
@@ -1072,6 +1118,14 @@ struct WatchlistAdjustView: View {
                 } footer: {
                     if store.screens.isEmpty {
                         Text("The first collection takes everything already on the list.")
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        TMDBKeySettings()
+                    } label: {
+                        Label("Title suggestions", systemImage: "text.magnifyingglass")
                     }
                 }
             }

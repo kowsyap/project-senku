@@ -65,6 +65,12 @@ public enum AnimeStatus: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether you have started it. Pending and planned have not been watched
+    /// yet, so All leaves them to their own pills.
+    public var isStarted: Bool {
+        self != .pending && self != .planned
+    }
+
     /// The order the list groups them in: what you are on now, then what is
     /// waiting, then what is behind you.
     public var rank: Int {

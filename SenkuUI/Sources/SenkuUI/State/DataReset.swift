@@ -52,6 +52,7 @@ public enum DataReset {
         ProgressPhotoStore.wipe()
         // The Gemini key is in the Keychain, which outlives the defaults.
         _ = GeminiAccount.clear()
+        _ = TMDBAccount.clear()
         #endif
     }
 }
